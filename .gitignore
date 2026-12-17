@@ -1,0 +1,6 @@
+.build/
+dist/
+dist-test/
+Spike0/
+scripts/release.env
+.DS_Store
