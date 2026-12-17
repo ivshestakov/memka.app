@@ -18,6 +18,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let haiku: HaikuController
     private var welcome: WelcomeController!
     private var updater: Updater?
+    private var transfer: TransferController!
+    /// Файлы `.memka`, открытые до того, как приложение собралось (двойной щелчок при закрытой Memka).
+    private var pendingFiles: [URL] = []
+    private var launched = false
 
     init(options: LaunchOptions) {
         self.options = options
@@ -89,13 +93,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 ParseStats(notes: self?.store?.notes ?? [], people: self?.store?.people ?? [],
                            since: Date().addingTimeInterval(-14 * 86400))
             },
-            updater: updater)
+            updater: updater,
+            exportData: { [weak self] in self?.transfer.export() },
+            importData: { [weak self] in self?.transfer.chooseAndImport() })
+        transfer = TransferController(settings: settings, store: { [weak self] in self?.store }, dashboard: { [weak self] in self?.dashboard },
+                                      useShortcut: { [weak self] in self?.useShortcut($0) ?? false }, report: { [weak self] in self?.report($0) })
         settingsWindow = SettingsController(settings: settings, haiku: haiku, actions: actions)
         welcome = WelcomeController(settings: settings, actions: actions) { UserDefaults.standard.set(true, forKey: "welcomed") }
 
         if options.selfTest {
             // Без системных хоткеев: рядом может работать обычная копия приложения.
-            SelfTest.run(capture: capture, rightCommand: rightCommand!, dashboard: dashboard!, settings: settings, settingsWindow: settingsWindow, haiku: haiku, welcome: welcome, store: { [weak self] in self?.store })
+            SelfTest.run(capture: capture, rightCommand: rightCommand!, dashboard: dashboard!, settings: settings, settingsWindow: settingsWindow, haiku: haiku, welcome: welcome, transfer: transfer, store: { [weak self] in self?.store })
             return
         }
         _ = useShortcut(settings.shortcut)
@@ -105,6 +113,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if !isNew || CGPreflightListenEventAccess() { rightCommand?.start() }
         Log.write("login item: status \(SMAppService.mainApp.status.rawValue), bundle \(Bundle.main.bundlePath)")
         LoginItem.followMove()
+        transfer.onImported = { [weak self] in self?.welcome.window?.close() }
+        capture.onSettings = { [weak self] in self?.settingsWindow.show() }
+        launched = true
+        // Окно приветствия уже на экране — вопрос о загрузке появится поверх.
+        DispatchQueue.main.async { [weak self] in self?.openPending() }
+    }
+
+    /// Двойной щелчок по файлу `.memka`.
+    func application(_ application: NSApplication, open urls: [URL]) {
+        pendingFiles += urls.filter { $0.pathExtension.lowercased() == Transfer.fileExtension }
+        if launched { openPending() }
+    }
+
+    private func openPending() {
+        // Несколько файлов сразу — загружаем последний: каждый заменил бы предыдущий.
+        guard let url = pendingFiles.last else { return }
+        pendingFiles = []
+        Log.write("transfer: opening a file")
+        transfer.open(url)
     }
 
     /// Занять сочетание вместо прежнего; nil — только освободить прежнее.

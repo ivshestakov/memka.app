@@ -22,7 +22,7 @@ enum SelfTest {
     static let defaultsName = "com.ivshestakov.memoryapp.selftest"
 
     static func run(capture: CaptureController, rightCommand: RightCommandTap, dashboard: DashboardController,
-                    settings: AppSettings, settingsWindow: SettingsController, haiku: HaikuController, welcome: WelcomeController, store: @escaping () -> NoteStore?) {
+                    settings: AppSettings, settingsWindow: SettingsController, haiku: HaikuController, welcome: WelcomeController, transfer: TransferController, store: @escaping () -> NoteStore?) {
         if ProcessInfo.processInfo.environment["SELFTEST_ONLY"] == "today", let s = store() {
             return TodayProbe.run(store: s, model: dashboard.model)
         }
@@ -275,8 +275,20 @@ enum SelfTest {
         at(0.2) { check(m.pane == .notes && selectedText() == "Отдать долг", "→ в список, просроченная первой: «\(selectedText())»"); snapshot("2-person"); dkey(49, " ") }
         at(0.4) { check(selectedText() == "Созвониться" && m.doneNotes.count == 1, "пробел отметил, выделение на «\(selectedText())»"); dkey(6, "я", .command) }
         at(0.3) { check(m.doneNotes.isEmpty && selectedText() == "Отдать долг", "⌘Z в русской раскладке вернул"); dkey(51) }
-        at(0.3) { check(m.trashCount == 1, "⌫ → корзина"); dkey(6, "z", .command) }
-        at(0.3) { check(m.trashCount == 0, "⌘Z вернул из корзины"); dkey(46, "ь", .command) }
+        at(0.3) { check(m.trashCount == 1, "⌫ → корзина"); m.select(.trash) }
+        at(0.4) { snapshot("2b-trash"); m.emptyTrash() }
+        at(0.3) {
+            check(m.trashCount == 0 && !texts().contains("Отдать долг") && m.section == .inbox, "корзина очищена, раздел исчез")
+            dkey(6, "z", .command)
+        }
+        at(0.3) { check(m.trashCount == 1, "⌘Z вернул очищенную корзину"); dkey(6, "z", .command) }
+        at(0.3) {
+            check(m.trashCount == 0, "⌘Z вернул из корзины")
+            if let ivan = m.people.first(where: { $0.name == "Иван" }), let n = m.notes.first(where: { $0.text == "Отдать долг" }) {
+                m.select(.person(ivan.id)); m.selectNote(n.id); m.pane = .notes
+            }
+            dkey(46, "ь", .command)
+        }
         at(0.7) { check(dashboard.window?.attachedSheet != nil, "⌘M открыл выбор"); snapshot("3-move"); (NSApp.keyWindow?.firstResponder as? NSTextView)?.insertText("Маш", replacementRange: NSRange(location: 0, length: 0)) }
         at(0.4) { (NSApp.keyWindow?.firstResponder as? NSTextView)?.doCommand(by: #selector(NSResponder.insertNewline(_:))) }
         at(0.7) {
@@ -617,13 +629,64 @@ enum SelfTest {
             check(haiku.status == .failed(.offline), "состояние: нет связи")
             settingsWindow.show()
         }
-        at(0.8) { snapshotWindow(settingsWindow.window, "n8-haiku"); haiku.removeKey(); settingsWindow.window?.close(); mark("28 первый запуск"); welcome.show() }
+        at(0.8) {
+            snapshotWindow(settingsWindow.window, "n8-haiku")
+            // Низ настроек: перенос на другой Mac и данные.
+            func scrollViews(_ v: NSView) -> [NSScrollView] { (v as? NSScrollView).map { [$0] } ?? v.subviews.flatMap(scrollViews) }
+            if let sv = settingsWindow.window?.contentView.flatMap(scrollViews)?.first, let doc = sv.documentView {
+                doc.scroll(NSPoint(x: 0, y: doc.isFlipped ? doc.bounds.height : 0))
+            }
+        }
+        at(0.5) { snapshotWindow(settingsWindow.window, "n8b-bottom"); haiku.removeKey(); settingsWindow.window?.close(); mark("28 первый запуск"); welcome.show() }
         at(0.8) {
             check(welcome.window?.isVisible == true, "окно показано"); snapshotWindow(welcome.window, "n9-welcome")
             settings.language = .de
         }
         at(0.5) { snapshotWindow(welcome.window, "n9-welcome-de"); settings.language = .ru; key(36, "\r", window: welcome.window) }
         at(0.6) { check(welcome.window?.isVisible == false && capture.isVisible, "«Попробовать» закрыло окно и открыло окошко"); pkey(53) }
+
+        part = "transfer"
+        var exported: (people: [Person], notes: [Note])?
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("memka-selftest-\(UUID().uuidString).memka")
+        at(0.3) {
+            mark("29 перенос на другой Mac файлом")
+            guard let s = store() else { return check(false, "хранилище загружено") }
+            if s.notes.isEmpty {   // часть запущена отдельно
+                let p = try? s.addPerson(name: "Лосев")
+                _ = try? s.addNote(text: "вернуть зарядку", personIds: p.map { [$0.id] } ?? [], source: .typed)
+            }
+            settings.language = .de; settings.phraseLanguage = .it; settings.clearGlass = false; settings.veil = 0.8
+            do { try transfer.write(to: file) } catch { check(false, "выгружено: \(error)") }
+            exported = (s.people, s.notes)
+            settings.language = .ru; settings.phraseLanguage = nil; settings.clearGlass = true; settings.veil = 0.65
+            _ = try? s.addNote(text: "появилась после выгрузки", source: .typed)
+            m.refresh()
+        }
+        at(0.3) {
+            guard let s = store(), let exported, let data = try? Data(contentsOf: file), let t = try? Transfer.read(data) else {
+                return check(false, "файл выгрузки читается")
+            }
+            check(!data.isEmpty && String(decoding: data, as: UTF8.self).contains("\"memka-transfer\""), "файл — выгрузка Memka")
+            let q = TransferController.question(for: t, replacing: s.notes.filter { !$0.isDeleted }.count)
+            check(q.contains("заметок — \(t.noteCount)") && q.contains("будут заменены"), "вопрос называет числа и предупреждает о замене: \(q)")
+            do { try transfer.load(t, withSettings: true) } catch { check(false, "загружено: \(error)") }
+            // Время в файле — до миллисекунд, как и в data.json; остальное должно совпасть точно.
+            func same(_ a: Date?, _ b: Date?) -> Bool { a == nil ? b == nil : b.map { abs($0.timeIntervalSince(a!)) < 0.001 } ?? false }
+            let notesMatch = s.notes.count == exported.notes.count && zip(s.notes, exported.notes).allSatisfy { x, y in
+                x.id == y.id && x.text == y.text && x.rawText == y.rawText && x.personIds == y.personIds && x.comment == y.comment
+                    && x.due == y.due && same(x.createdAt, y.createdAt) && same(x.doneAt, y.doneAt) && same(x.deletedAt, y.deletedAt)
+            }
+            let peopleMatch = s.people.map(\.id) == exported.people.map(\.id) && s.people.map(\.name) == exported.people.map(\.name)
+            check(notesMatch && peopleMatch, "данные как в файле (\(s.notes.count) заметок, \(s.people.count) людей)")
+            check(!texts().contains("появилась после выгрузки"), "лишняя заметка заменена")
+            check(!m.canUndo, "отмена обнулена")
+            let copies = (try? FileManager.default.contentsOfDirectory(atPath: s.backupsURL.path))?.filter { $0.hasPrefix("before-import-") } ?? []
+            check(copies.count == 1, "копия прежних данных в backups: \(copies)")
+            check(settings.language == .de && settings.phraseLanguage == .it && !settings.clearGlass && settings.veil == 0.8,
+                  "настройки из файла: \(settings.language) \(String(describing: settings.phraseLanguage)) \(settings.clearGlass) \(settings.veil)")
+            settings.language = .ru; settings.phraseLanguage = nil; settings.clearGlass = true; settings.veil = 0.65
+            try? FileManager.default.removeItem(at: file)
+        }
 
         part = "end"
         at(0.3) {

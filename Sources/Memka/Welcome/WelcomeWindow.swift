@@ -56,6 +56,11 @@ struct WelcomeView: View {
                 step("person.2", L("Потяните пальцами вниз или нажмите ↓"), L("Откроются все люди, их заметки и дела на сегодня."))
             }
             permission
+            HStack(spacing: 4) {
+                Text(L("Переезжаете с другого Mac?")).foregroundStyle(.secondary)
+                Button(L("Загрузить из файла…"), action: actions.importData).buttonStyle(.link)
+            }
+            .font(.callout)
             HStack {
                 Picker("", selection: $settings.language) { ForEach(Language.allCases) { Text($0.title).tag($0) } }
                     .labelsHidden().fixedSize()

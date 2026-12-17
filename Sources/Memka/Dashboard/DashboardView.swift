@@ -90,6 +90,7 @@ private struct Sidebar: View {
                         if model.trashCount > 0 {
                             Spacer().frame(height: 8)
                             row(.trash, L("Корзина"), icon: "trash", count: 0)
+                                .contextMenu { Button(L("Очистить корзину")) { model.emptyTrash() } }
                         }
                     }
                     .padding(.horizontal, 8).padding(.bottom, 10)
@@ -196,6 +197,10 @@ private struct NotesPane: View {
                     .accessibilityLabel(L("Действия с человеком"))
             }
             Spacer()
+            if !model.isSearching, model.section == .trash {
+                Button(L("Очистить корзину")) { model.emptyTrash() }
+                    .help(L("Удалить насовсем · ⌘Z — вернуть"))
+            }
             if !model.isSearching, model.section == .inbox, model.canSortInbox {
                 Button(L("Разложить по людям")) { model.reparseInbox() }
                     .help(L("В части заметок есть имя. ⌘Z отменит."))

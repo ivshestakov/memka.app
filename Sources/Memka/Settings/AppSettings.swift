@@ -51,6 +51,24 @@ import Observation
         defaults.set([language == .pt ? "pt-PT" : language.rawValue], forKey: "AppleLanguages")
     }
 
+    /// Что взять на другой Mac.
+    var transferable: Transfer.Settings {
+        Transfer.Settings(language: language.rawValue, phraseLanguage: phraseLanguage?.rawValue, clearGlass: clearGlass, veil: veil,
+                          shortcutKey: Int(shortcut.keyCode), shortcutModifiers: Int(shortcut.modifiers))
+    }
+
+    /// Настройки из файла переноса; сочетание применяет вызывающий — его надо сначала занять.
+    func apply(_ s: Transfer.Settings) {
+        if let v = s.language.flatMap(Language.init(rawValue:)), v != language { language = v }
+        if let v = s.phraseLanguage {
+            if let l = Language(rawValue: v), l != phraseLanguage { phraseLanguage = l }
+        } else if phraseLanguage != nil {
+            phraseLanguage = nil   // «определять автоматически»
+        }
+        if let v = s.clearGlass, v != clearGlass { clearGlass = v }
+        if let v = s.veil { veil = min(max(v, Self.veilRange.lowerBound), Self.veilRange.upperBound) }
+    }
+
     /// Только после того, как сочетание удалось занять.
     func save(_ s: Shortcut) {
         shortcut = s

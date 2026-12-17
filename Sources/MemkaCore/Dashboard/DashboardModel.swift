@@ -206,6 +206,13 @@ public final class DashboardModel {
         keepingPlace(id) { perform { try store.delete(id) } }
     }
 
+    /// Насовсем; ⌘Z вернёт.
+    public func emptyTrash() {
+        guard trashCount > 0 else { return }
+        selectedNote = nil
+        perform { try store.emptyTrash() }
+    }
+
     public func restore(_ id: UUID) {
         guard note(id)?.isDeleted == true else { return }
         keepingPlace(id) { perform { try store.restore(id) } }
@@ -304,6 +311,19 @@ public final class DashboardModel {
         refresh()
         if shown { reveal(saved.id) }
         return true
+    }
+
+    /// Загрузка с другого Mac. Отмена обнуляется: прежние шаги относятся к записям, которых больше нет.
+    @discardableResult
+    public func replaceAll(with t: Transfer) throws -> URL? {
+        defer { refresh() }
+        let copy = try store.replaceAll(with: t)
+        undoStack = []
+        redoStack = []
+        sheet = nil
+        selectedNote = nil
+        query = ""
+        return copy
     }
 
     public var canUndo: Bool { !undoStack.isEmpty }

@@ -24,6 +24,8 @@ final class CaptureController: NSObject, NSTextFieldDelegate {
 
     /// Список заметок, который раскрывается под полем.
     var dashboard: DashboardController? { didSet { attachList() } }
+    /// Кнопка «Настройки» под «Сегодня».
+    var onSettings: (() -> Void)?
     private let listUI = DashboardUI(compact: true)
 
     var clearGlass: Bool { didSet { if oldValue != clearGlass { rebuildPanel() } } }
@@ -297,7 +299,11 @@ final class CaptureController: NSObject, NSTextFieldDelegate {
         today?.hide()
         list?.hide()
         let listVeil = GlassPanel.listVeil(veil)
-        today = TodayPanel(model: dashboard.model, ui: listUI, clearGlass: clearGlass, veil: listVeil)
+        today = TodayPanel(model: dashboard.model, ui: listUI, clearGlass: clearGlass, veil: listVeil) { [weak self] in
+            Log.write("capture: settings from Today")
+            self?.cancel()   // как Esc: набранное остаётся черновиком
+            self?.onSettings?()
+        }
         let list = ListPanel(clearGlass: clearGlass, veil: listVeil)
         list.fill(with: dashboard.makeView(ui: listUI, newNote: { [weak self] in self?.focusField() }))
         list.onKey = { [weak self] in self?.listKey($0) ?? false }

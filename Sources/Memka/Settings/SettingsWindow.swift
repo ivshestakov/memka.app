@@ -15,6 +15,8 @@ struct SettingsActions {
     var stats: () -> ParseStats
     /// nil — эта сборка не обновляется.
     var updater: Updater?
+    var exportData: () -> Void = {}
+    var importData: () -> Void = {}
 }
 
 final class SettingsController {
@@ -100,6 +102,16 @@ struct SettingsView: View {
                 } else {
                     Text(L("Пока нет данных: считаются новые заметки, кроме тех, где человек указан через @.")).foregroundStyle(.secondary)
                 }
+            }
+            Section {
+                HStack {
+                    Button(L("Выгрузить в файл…"), action: actions.exportData)
+                    Button(L("Загрузить из файла…"), action: actions.importData)
+                }
+            } header: {
+                Text(L("Перенос на другой Mac"))
+            } footer: {
+                Text(L("Всё в одном файле: откройте его на другом Mac.")).foregroundStyle(.secondary)
             }
             Section(L("Данные")) {
                 HStack {

@@ -61,7 +61,7 @@ public final class NoteStore {
 
     private let now: () -> Date
     private let calendar: Calendar
-    private let fm = FileManager.default
+    let fm = FileManager.default
 
     public init(directory: URL = NoteStore.defaultDirectory, now: @escaping () -> Date = Date.init, calendar: Calendar = .current) {
         self.directory = directory
@@ -177,6 +177,12 @@ public final class NoteStore {
 
     public func restore(_ id: UUID) throws {
         try changeNote(id) { $0.deletedAt = nil }
+    }
+
+    /// Удалить заметки корзины насовсем — одной записью (и одной отменой).
+    public func emptyTrash() throws {
+        guard notes.contains(where: \.isDeleted) else { return }
+        try commit(people: people, notes: notes.filter { !$0.isDeleted })
     }
 
     // MARK: Люди и перенос
@@ -371,7 +377,7 @@ public final class NoteStore {
     }
 
     /// Сначала файл, потом память.
-    private func commit(people newPeople: [Person], notes newNotes: [Note]) throws {
+    func commit(people newPeople: [Person], notes newNotes: [Note]) throws {
         if let v = readOnlySchema { throw StoreError.readOnly(schemaVersion: v) }
         let data = try Self.encoder.encode(StoreFile(schemaVersion: Self.schemaVersion, people: newPeople, notes: newNotes))
         try fm.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -410,17 +416,23 @@ public final class NoteStore {
     }
 
     private func moveAside(_ url: URL) throws -> URL {
+        let target = freeName(in: directory, prefix: "data.corrupt-")
+        try fm.moveItem(at: url, to: target)
+        return target
+    }
+
+    /// `<папка>/<prefix><время>.json`, а если такой уже есть — с номером.
+    func freeName(in folder: URL, prefix: String) -> URL {
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
         f.dateFormat = "yyyy-MM-dd'T'HH-mm-ss"
         let stamp = f.string(from: now())
-        var target = directory.appendingPathComponent("data.corrupt-\(stamp).json")
+        var target = folder.appendingPathComponent("\(prefix)\(stamp).json")
         var n = 1
         while fm.fileExists(atPath: target.path) {
             n += 1
-            target = directory.appendingPathComponent("data.corrupt-\(stamp)-\(n).json")
+            target = folder.appendingPathComponent("\(prefix)\(stamp)-\(n).json")
         }
-        try fm.moveItem(at: url, to: target)
         return target
     }
 

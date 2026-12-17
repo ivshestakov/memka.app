@@ -32,6 +32,25 @@ if [[ -n "${FEED_URL:-}" ]]; then
     <key>SUVerifyUpdateBeforeExtraction</key><true/>"
 fi
 
+# Файл переноса .memka открывается двойным щелчком — только у выпускной сборки:
+# объяви его и проверочная копия, Finder мог бы открыть файл ею.
+DOCS=""
+if [[ "$BUNDLE_ID" == "com.ivshestakov.memoryapp" ]]; then
+    DOCS="<key>UTExportedTypeDeclarations</key><array><dict>
+        <key>UTTypeIdentifier</key><string>com.ivshestakov.memka.transfer</string>
+        <key>UTTypeDescription</key><string>Memka export</string>
+        <key>UTTypeConformsTo</key><array><string>public.json</string></array>
+        <key>UTTypeIconFile</key><string>AppIcon</string>
+        <key>UTTypeTagSpecification</key><dict><key>public.filename-extension</key><array><string>memka</string></array></dict>
+    </dict></array>
+    <key>CFBundleDocumentTypes</key><array><dict>
+        <key>CFBundleTypeName</key><string>Memka export</string>
+        <key>CFBundleTypeRole</key><string>Viewer</string>
+        <key>LSHandlerRank</key><string>Owner</string>
+        <key>LSItemContentTypes</key><array><string>com.ivshestakov.memka.transfer</string></array>
+    </dict></array>"
+fi
+
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -50,6 +69,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <key>CFBundleDevelopmentRegion</key><string>en</string>
     <key>CFBundleLocalizations</key><array><string>en</string><string>uk</string><string>ru</string><string>it</string><string>es</string><string>pt-PT</string><string>de</string><string>fr</string></array>
     ${UPDATES}
+    ${DOCS}
     ${PLIST_EXTRA:-}
     <key>NSHumanReadableCopyright</key><string>Ivan Shestakov</string>
 </dict>

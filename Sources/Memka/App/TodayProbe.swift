@@ -8,8 +8,19 @@ enum TodayProbe {
         base.level = .statusBar
         base.orderFrontRegardless()
         let ui = DashboardUI(compact: true)
-        let panel = TodayPanel(model: model, ui: ui, clearGlass: true, veil: 0.65)
+        var settingsAsked = false
+        let panel = TodayPanel(model: model, ui: ui, clearGlass: true, veil: 0.65) { settingsAsked = true }
         var bad = 0
+        /// Щелчок по строке «Настройки» внизу окошка.
+        func clickSettings() {
+            let p = NSPoint(x: 50, y: 16)
+            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                if let e = NSEvent.mouseEvent(with: type, location: p, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                              windowNumber: panel.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) {
+                    NSApp.postEvent(e, atStart: false)
+                }
+            }
+        }
         func show() {
             panel.place(x: base.frame.maxX + 12, top: base.frame.maxY, maxHeight: 430)
             panel.show(with: base)
@@ -38,11 +49,19 @@ enum TodayProbe {
             ("5hidden-less", { panel.hide(); model.dueNotes(today: ui.today).prefix(1).forEach { model.toggleDone($0.id) }; show() }),
             ("6many", { add(14) }),
             ("7reopen-many", { panel.hide(); show() }),
+            ("8settings", { clickSettings() }),
         ]
         func next(_ i: Int) {
             guard i < steps.count else { Log.write(bad == 0 ? "==== SELFTEST PASSED" : "==== SELFTEST FAILED (\(bad))"); exit(bad == 0 ? 0 : 1) }
             steps[i].1()
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { report(steps[i].0); next(i + 1) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+                report(steps[i].0)
+                if steps[i].0 == "8settings" {
+                    if !settingsAsked { bad += 1 }
+                    Log.write("     \(settingsAsked ? "✓" : "✗ FAIL") «Настройки» под «Сегодня» нажимаются")
+                }
+                next(i + 1)
+            }
         }
         next(0)
     }

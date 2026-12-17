@@ -8,9 +8,9 @@ final class TodayPanel: GlassPanel {
     static let width: CGFloat = 240
     private var contentHeight: CGFloat = 60
 
-    init(model: DashboardModel, ui: DashboardUI, clearGlass: Bool, veil: CGFloat) {
+    init(model: DashboardModel, ui: DashboardUI, clearGlass: Bool, veil: CGFloat, openSettings: @escaping () -> Void) {
         super.init(size: NSSize(width: Self.width, height: 60), clearGlass: clearGlass, veil: veil)
-        let host = FirstClickHostingView(rootView: TodayView(model: model, ui: ui) { [weak self] height in
+        let host = FirstClickHostingView(rootView: TodayView(model: model, ui: ui, openSettings: openSettings) { [weak self] height in
             // Высоту меняем после раскладки: во время неё прибавка применилась бы к содержимому дважды, и верх обрезало бы.
             DispatchQueue.main.async { self?.contentHeight = height; self?.fit() }
         })
@@ -42,9 +42,11 @@ final class TodayPanel: GlassPanel {
 struct TodayView: View {
     let model: DashboardModel
     let ui: DashboardUI
+    let openSettings: () -> Void
     let onHeight: (CGFloat) -> Void
     @State private var headerHeight: CGFloat = 0
     @State private var listHeight: CGFloat = 0
+    @State private var footerHeight: CGFloat = 0
 
     var body: some View {
         let notes = model.dueNotes(today: ui.today)
@@ -68,11 +70,22 @@ struct TodayView: View {
                 .onGeometryChange(for: CGFloat.self, of: \.size.height) { listHeight = $0; report() }
             }
             .scrollBounceBehavior(.basedOnSize)
+            VStack(spacing: 0) {
+                Divider().opacity(0.6)
+                Button(action: openSettings) {
+                    Label(L("Настройки"), systemImage: "gearshape")
+                        .font(.callout).foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .padding(.horizontal, 14).padding(.vertical, 9)
+            }
+            .onGeometryChange(for: CGFloat.self, of: \.size.height) { footerHeight = $0; report() }
         }
         .disabled(model.sheet != nil)   // открыта карточка: уйти к другой заметке значило бы потерять правки
     }
 
-    private func report() { onHeight(headerHeight + listHeight) }
+    private func report() { onHeight(headerHeight + listHeight + footerHeight) }
 
     private func row(_ n: Note) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {

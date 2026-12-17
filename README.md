@@ -49,6 +49,10 @@ To notice the double ⌘, Memka asks for **Input Monitoring**. It does not read 
 | ⌘M · ⌘F · ⌘Z | move · search · undo |
 | In a comment: `* ` · ⌘B · ⌘I · ⌘⇧X | bullet · bold · italic · strikethrough |
 
+## Moving to another Mac
+
+Settings → **Export to File…** saves everything in one `.memka` file: people, notes, the trash, and your language, shortcut and window look. Open that file on the other Mac and Memka asks before replacing what is there; the previous notes are kept in `backups`. The file is plain text, so treat it like your notes. Your Claude key is not in it.
+
 ## Where things are
 
 - Notes: `~/Library/Application Support/Memka/data.json`, backups next to it
