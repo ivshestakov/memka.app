@@ -236,19 +236,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         statusItem.button?.image = StatusIcon.image(dot: updater?.available != nil)
     }
 
-    private static var toolTip: String { L("Memka — клик: список, правый клик: меню") }
+    private static var toolTip: String { L("Memka — клик: окошко со списком, правый клик: меню") }
 
     @objc private func statusClicked() {
         let e = NSApp.currentEvent
         let wantsMenu = e?.type == .rightMouseUp || e?.modifierFlags.contains(.control) == true
-        guard let dashboard, !wantsMenu else {
+        guard dashboard != nil, !wantsMenu else {
             // Меню, назначенное постоянно, перехватывало бы и левый клик — назначаем на один показ.
             statusItem.menu = statusMenu
             statusItem.button?.performClick(nil)
             statusItem.menu = nil
             return
         }
-        dashboard.toggle()
+        capture.toggleFromStatusItem()
     }
 
     @objc private func openDashboard() { dashboard?.show() }

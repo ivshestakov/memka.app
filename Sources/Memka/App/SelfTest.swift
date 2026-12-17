@@ -361,6 +361,23 @@ enum SelfTest {
             t.arguments = ["-x", "-o", "-l\((capture.isExpanded ? list() : panel()).windowNumber)", dir + "/" + name + ".png"]
             try? t.run(); t.waitUntilExit()
         }
+        at(0.3) {
+            mark("30 клик по иконке: окошко сразу со списком и «Сегодня»")
+            capture.forgetCloseForTest()
+            capture.toggleFromStatusItem()
+        }
+        at(0.6) {
+            check(capture.isVisible && capture.isExpanded, "окошко открыто и раскрыто")
+            check(capture.todayForTest?.isVisible == true && capture.listForTest?.isVisible == true, "видны люди и «Сегодня»")
+            check(capture.isFieldFocusedForTest && capture.mode == .text, "клавиатура у поля ввода")
+            capture.toggleFromStatusItem()
+        }
+        at(0.4) {
+            check(!capture.isVisible && capture.todayForTest?.isVisible != true, "второй клик закрыл всё")
+            capture.toggleFromStatusItem()   // сразу после закрытия — это тот же клик, не открываем
+        }
+        at(0.3) { check(!capture.isVisible, "клик, который закрыл окошко, не открывает его снова") }
+
         var top: CGFloat = 0
         at(0.3) {
             mark("20 окошко: прокрутка раскрывает заметки")

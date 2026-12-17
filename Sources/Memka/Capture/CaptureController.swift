@@ -151,6 +151,19 @@ final class CaptureController: NSObject, NSTextFieldDelegate {
         mode = .text
     }
 
+    /// Клик по иконке: окошко сразу с людьми и «Сегодня», клавиатура у поля. Открыто — закрыть.
+    func toggleFromStatusItem() {
+        // Клик по строке меню сначала снимает с окошка клавиатуру, и оно закрывается само — это и было закрытие.
+        if panel.isVisible || Date().timeIntervalSince(closedAt) < 0.5 {
+            if panel.isVisible { Log.write("capture: closed by status item"); cancel() }
+            return
+        }
+        open()
+        setExpanded(true)
+        panel.makeKey()
+        panel.makeFirstResponder(panel.field)
+    }
+
     // MARK: Окошко
 
     private var trimmedText: String { panel.field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -186,7 +199,9 @@ final class CaptureController: NSObject, NSTextFieldDelegate {
         shield.hide()
         panel.orderOut(nil)
         mode = .idle
+        closedAt = Date()
     }
+    private var closedAt = Date.distantPast
 
     private func save(source: NoteSource) {
         let value = trimmedText
@@ -535,6 +550,8 @@ final class CaptureController: NSObject, NSTextFieldDelegate {
     var hintForTest: String { panel.hint.stringValue }
 
     var isVisible: Bool { panel.isVisible }
+    var isFieldFocusedForTest: Bool { panel.isKeyWindow && panel.field.currentEditor() != nil }
+    func forgetCloseForTest() { closedAt = .distantPast }
     var panelForTest: CapturePanel { panel }
     var todayForTest: TodayPanel? { today }
     var shieldWindowsForTest: [NSWindow] { shield.windows }
