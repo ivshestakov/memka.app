@@ -425,6 +425,7 @@ enum SelfTest {
         }
         at(0.1) { capture.hotKey(.released) }
         at(0.3) {
+            check(capture.unsavedText == "черновик", "при выходе текст не потеряется")
             check(capture.currentText == "черновик", "текст остался черновиком: «\(capture.currentText)»")
             panel().field.stringValue = ""
             pkey(53)

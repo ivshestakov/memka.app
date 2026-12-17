@@ -14,6 +14,7 @@ import Observation
         didSet {
             defaults.set(language.rawValue, forKey: "language")
             Language.current = language
+            useForSystemDialogs()
             onLanguage?()
         }
     }
@@ -42,6 +43,12 @@ import Observation
             ?? systemLanguages.lazy.compactMap { Language(rawValue: String($0.prefix(2))) }.first ?? .en
         language = saidLanguage
         Language.current = saidLanguage
+        useForSystemDialogs()
+    }
+
+    /// Окна системы и Sparkle берут язык отсюда — со следующего запуска.
+    private func useForSystemDialogs() {
+        defaults.set([language == .pt ? "pt-PT" : language.rawValue], forKey: "AppleLanguages")
     }
 
     /// Только после того, как сочетание удалось занять.

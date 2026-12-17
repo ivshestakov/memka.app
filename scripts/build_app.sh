@@ -1,12 +1,13 @@
 #!/bin/bash
 # Проверочная сборка dist-test/Memka.app (debug, свой bundle id) — для --selftest.
 # Приложение для себя собирает scripts/release.sh, ставит scripts/install.sh.
-#   APP, BUNDLE_ID, TIMESTAMP — для release.sh. Версия — из VERSION.
+#   APP, BUNDLE_ID, TIMESTAMP, FEED_URL — для release.sh. Версия — из VERSION.
+#   Без FEED_URL сборка не обновляется и в сеть за обновлениями не ходит.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 CONFIG="${1:-debug}"
-VERSION="$(cat VERSION)"
+VERSION="${VERSION:-$(cat VERSION)}"
 swift build -c "$CONFIG" --product Memka
 BIN="$(swift build -c "$CONFIG" --show-bin-path)/Memka"
 
@@ -17,6 +18,19 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 cp "$BIN" "$APP/Contents/MacOS/Memka"
+mkdir -p "$APP/Contents/Frameworks"
+ditto .build/artifacts/sparkle/Sparkle/Sparkle.xcframework/macos-arm64_x86_64/Sparkle.framework "$APP/Contents/Frameworks/Sparkle.framework"
+install_name_tool -add_rpath "@executable_path/../Frameworks" "$APP/Contents/MacOS/Memka" 2>/dev/null
+
+# Открытый ключ panic-kit; закрытым подписывает scripts/release.sh.
+UPDATES=""
+if [[ -n "${FEED_URL:-}" ]]; then
+    UPDATES="<key>SUFeedURL</key><string>${FEED_URL}</string>
+    <key>SUPublicEDKey</key><string>jxJctZXd7IIRthQEe2DyTHYZvNZ4gVv0/kbh4C94pgo=</string>
+    <key>SUEnableAutomaticChecks</key><true/>
+    <key>SUScheduledCheckInterval</key><integer>86400</integer>
+    <key>SUVerifyUpdateBeforeExtraction</key><true/>"
+fi
 
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -33,6 +47,10 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <key>CFBundleVersion</key><string>${VERSION}</string>
     <key>LSMinimumSystemVersion</key><string>15.0</string>
     <key>LSUIElement</key><true/>
+    <key>CFBundleDevelopmentRegion</key><string>en</string>
+    <key>CFBundleLocalizations</key><array><string>en</string><string>uk</string><string>ru</string><string>it</string><string>es</string><string>pt-PT</string><string>de</string><string>fr</string></array>
+    ${UPDATES}
+    ${PLIST_EXTRA:-}
     <key>NSHumanReadableCopyright</key><string>Ivan Shestakov</string>
 </dict>
 </plist>
@@ -40,10 +58,13 @@ PLIST
 
 # Стабильная подпись Developer ID — macOS не переспрашивает «Мониторинг ввода» после пересборки.
 IDENTITY="$(security find-identity -v -p codesigning | sed -n 's/.*"\(Developer ID Application: [^"]*\)".*/\1/p' | head -1)"
+sign() { codesign --force "${TIMESTAMP:---timestamp=none}" --options runtime --sign "$IDENTITY" "$@"; }
 if [[ -n "$IDENTITY" ]]; then
-    codesign --force "${TIMESTAMP:---timestamp=none}" --options runtime --sign "$IDENTITY" "$APP"
+    # Изнутри наружу: сначала вложенное в Sparkle, потом само приложение.
+    SP="$APP/Contents/Frameworks/Sparkle.framework/Versions/B"
+    for x in "$SP"/XPCServices/*.xpc "$SP/Autoupdate" "$SP/Updater.app" "$APP/Contents/Frameworks/Sparkle.framework" "$APP"; do sign "$x"; done
 else
     echo "warning: Developer ID не найден — подпись ad-hoc, разрешения придётся выдавать после каждой сборки" >&2
-    codesign --force --sign - "$APP"
+    codesign --force --deep --sign - "$APP"
 fi
 echo "Built $APP ($VERSION, $CONFIG)"

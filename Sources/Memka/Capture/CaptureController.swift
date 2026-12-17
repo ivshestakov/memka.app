@@ -224,6 +224,15 @@ final class CaptureController: NSObject, NSTextFieldDelegate {
         hide()
     }
 
+    /// Набранный, но не сохранённый текст: в открытом окошке или в черновике, который ещё не истёк.
+    var unsavedText: String? {
+        if panel.isVisible { return trimmedText.isEmpty || trimmedText == prefill ? nil : trimmedText }
+        guard let d = draft, !d.expires || Date().timeIntervalSince(d.at) < Self.draftLifetime else { return nil }
+        return d.text
+    }
+
+    func restoreDraft(_ text: String, at: Date) { draft = (text, at, true) }
+
     // MARK: NSTextFieldDelegate
 
     func controlTextDidChange(_ obj: Notification) {

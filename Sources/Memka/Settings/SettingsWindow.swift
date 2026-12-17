@@ -13,6 +13,8 @@ struct SettingsActions {
     var revealData: () -> Void
     var openLog: () -> Void
     var stats: () -> ParseStats
+    /// nil — эта сборка не обновляется.
+    var updater: Updater?
 }
 
 final class SettingsController {
@@ -105,6 +107,9 @@ struct SettingsView: View {
                     Button(L("Открыть журнал"), action: actions.openLog)
                     Spacer()
                     Text(L("Версия {0}", Bundle.main.shortVersion)).foregroundStyle(.secondary)
+                }
+                if let updater = actions.updater {
+                    Toggle(L("Проверять обновления раз в день"), isOn: Binding(get: { updater.automatic }, set: { updater.automatic = $0 }))
                 }
             }
         }

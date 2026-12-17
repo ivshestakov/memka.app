@@ -9,6 +9,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 [[ -f scripts/release.env ]] && source scripts/release.env
 export APP="dist/Memka.app" BUNDLE_ID="com.ivshestakov.memoryapp" TIMESTAMP="--timestamp"
+export FEED_URL="https://panic-kit.com/memka/appcast.xml"
 IDENTITY="$(security find-identity -v -p codesigning | sed -n 's/.*"\(Developer ID Application: [^"]*\)".*/\1/p' | head -1)"
 
 notarize() {
@@ -44,4 +45,24 @@ if [[ "${SKIP_NOTARIZE:-0}" != 1 ]]; then
     spctl -a -vv -t open --context context:primary-signature "$DMG"
 fi
 shasum -a 256 "$DMG"
+
+# Запись для ленты обновлений: без подписи EdDSA установленные копии обновление отвергнут.
+ED="$(.build/artifacts/sparkle/Sparkle/bin/sign_update "$DMG")" || { echo "✗ sign_update не подписал"; exit 1; }
+[[ "$ED" == *edSignature=* ]] || { echo "✗ неожиданный ответ sign_update"; exit 1; }
+V="$(cat VERSION)"
+cat > dist/appcast-item.xml <<ITEM
+    <item>
+      <title>Memka $V</title>
+      <pubDate>$(LC_ALL=C date -u "+%a, %d %b %Y %H:%M:%S +0000")</pubDate>
+      <sparkle:version>$V</sparkle:version>
+      <sparkle:shortVersionString>$V</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
+      <description><![CDATA[ ЧТО НОВОГО ]]></description>
+      <enclosure
+        url="https://github.com/ivshestakov/memka.app/releases/download/v$V/Memka-$V.dmg"
+        type="application/octet-stream"
+        $ED />
+    </item>
+ITEM
+echo "→ dist/appcast-item.xml: вставить в начало ленты и написать, что нового"
 echo "✓ Memka $(cat VERSION)"

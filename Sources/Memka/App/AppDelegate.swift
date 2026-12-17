@@ -17,6 +17,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var settingsWindow: SettingsController!
     private let haiku: HaikuController
     private var welcome: WelcomeController!
+    private var updater: Updater?
 
     init(options: LaunchOptions) {
         self.options = options
@@ -57,6 +58,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         capture.onSave = { [weak self] note in self?.saveNote(note) ?? false }
         capture.parser = parser
         capture.people = { [weak self] in self?.store?.people ?? [] }
+        restoreDraft()
         parser.language = settings.phraseLanguage
         parser.warmUp()
 
@@ -74,6 +76,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         rightCommand = RightCommandTap { [weak self] phase, time in self?.capture.hotKey(phase, at: time) }
         setupStatusItem()
+        updater = options.selfTest ? nil : Updater.make()
+        updater?.onAvailable = { [weak self] in self?.refreshStatusIcon() }
         let actions = SettingsActions(
             doubleTapWorks: { [weak self] in self?.rightCommand?.isActive == true },
             requestInputMonitoring: { [weak self] in self?.openInputMonitoringSettings() },
@@ -84,7 +88,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             stats: { [weak self] in
                 ParseStats(notes: self?.store?.notes ?? [], people: self?.store?.people ?? [],
                            since: Date().addingTimeInterval(-14 * 86400))
-            })
+            },
+            updater: updater)
         settingsWindow = SettingsController(settings: settings, haiku: haiku, actions: actions)
         welcome = WelcomeController(settings: settings, actions: actions) { UserDefaults.standard.set(true, forKey: "welcomed") }
 
@@ -190,8 +195,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func setupStatusItem() {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        statusItem.button?.image = NSImage(systemSymbolName: "checklist", accessibilityDescription: "Memka")
-        statusItem.button?.image?.isTemplate = true
+        refreshStatusIcon()
         statusMenu = NSMenu()
         statusMenu.delegate = self
         // Левый клик — дешборд, правый (или ⌃клик) — меню.
@@ -200,6 +204,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         statusItem.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
         statusItem.button?.toolTip = Self.toolTip
     }
+
+    private func refreshStatusIcon() {
+        statusItem.button?.image = StatusIcon.image(dot: updater?.available != nil)
+    }
+
     private static var toolTip: String { L("Memka — клик: список, правый клик: меню") }
 
     @objc private func statusClicked() {
@@ -236,6 +245,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let prefs = item(L("Настройки…"), #selector(openSettings))
         prefs.keyEquivalent = ","
         menu.addItem(prefs)
+        if let updater {
+            let title = updater.available.map { L("Обновить до {0}…", $0) } ?? L("Проверить обновления…")
+            menu.addItem(item(title, #selector(checkForUpdates)))
+        }
         menu.addItem(.separator())
         menu.addItem(NSMenuItem(title: L("Выход"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
     }
@@ -264,6 +277,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func openSettings() { settingsWindow.show() }
+    @objc private func checkForUpdates() { updater?.check() }
+
+    // MARK: Черновик между запусками
+
+    private var draftURL: URL? { store?.directory.appendingPathComponent("draft.txt") }
+
+    /// Выходим (например, ради обновления), а в окошке остался набранный текст — вернём его после запуска.
+    func applicationWillTerminate(_ notification: Notification) {
+        guard let draftURL, let text = capture?.unsavedText else { return }
+        try? Data(text.utf8).write(to: draftURL, options: .atomic)
+    }
+
+    private func restoreDraft() {
+        guard let draftURL, let data = try? Data(contentsOf: draftURL) else { return }
+        let written = (try? draftURL.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+        try? FileManager.default.removeItem(at: draftURL)
+        capture.restoreDraft(String(decoding: data, as: UTF8.self), at: written)
+    }
 
     @objc private func openLog() { NSWorkspace.shared.open(Log.url) }
 

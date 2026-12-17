@@ -18,9 +18,11 @@ Memka works out the person, the date and the reason, and puts the note on Emma's
 
 ## Private by default
 
-Notes are one readable JSON file on your Mac, with daily backups. No account, no telemetry, no network requests.
+Notes are one readable JSON file on your Mac, with daily backups. No account, no telemetry.
 
-There is one optional exception: you can add your own Claude API key in Settings. Then the text of each *new* note, today's date, and the names and aliases of your people are sent to Anthropic, and Claude Haiku corrects what the built-in rules got wrong. The key is kept in the macOS Keychain. Offline, or without a key, the built-in rules do the work.
+Once a day Memka asks panic-kit.com whether there is a new version. The request carries nothing about you, your Mac or your notes, and you can turn it off in Settings.
+
+There is one optional exception for notes: you can add your own Claude API key in Settings. Then the text of each *new* note, today's date, and the names and aliases of your people are sent to Anthropic, and Claude Haiku corrects what the built-in rules got wrong. The key is kept in the macOS Keychain. Offline, or without a key, the built-in rules do the work.
 
 ## Install
 
@@ -30,7 +32,7 @@ macOS 15 or newer, Apple silicon.
 brew install --cask ivshestakov/tap/memka
 ```
 
-Or download the DMG from [Releases](https://github.com/ivshestakov/memka.app/releases/latest). The app is signed and notarized by Apple.
+Or download the DMG from [Releases](https://github.com/ivshestakov/memka.app/releases/latest). The app is signed and notarized by Apple, and updates itself after asking you.
 
 To notice the double ⌘, Memka asks for **Input Monitoring**. It does not read or store what you type. If you would rather not allow it, use ⌃⌥M, or set your own shortcut in Settings.
 
