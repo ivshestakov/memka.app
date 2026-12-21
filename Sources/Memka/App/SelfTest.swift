@@ -662,6 +662,58 @@ enum SelfTest {
         at(0.5) { snapshotWindow(welcome.window, "n9-welcome-de"); settings.language = .ru; key(36, "\r", window: welcome.window) }
         at(0.6) { check(welcome.window?.isVisible == false && capture.isVisible, "«Попробовать» закрыло окно и открыло окошко"); pkey(53) }
 
+        part = "stars"
+        func click(_ w: NSWindow?, _ p: NSPoint, count: Int = 1) {
+            guard let w else { return check(false, "окно для щелчка есть") }
+            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                if let e = NSEvent.mouseEvent(with: type, location: p, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                              windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: count, pressure: 1) {
+                    NSApp.postEvent(e, atStart: false)
+                }
+            }
+        }
+        var starIds: [UUID] = [], starNote: UUID?
+        func order() -> [String] { m.activePeople.map(\.name).filter { ["Ясень", "Эльза", "Юлиан"].contains($0) } }
+        at(0.3) {
+            mark("31 имена со звёздочкой")
+            guard let s = store() else { return check(false, "хранилище загружено") }
+            starIds = ["Эльза", "Юлиан", "Ясень"].compactMap { try? s.addPerson(name: $0).id }
+            starNote = (try? s.addNote(text: "Свежая заметка", personIds: [starIds[0]], source: .typed))?.id
+            dashboard.show()
+            m.select(.person(starIds[2]))
+        }
+        at(0.8) {
+            let w = dashboard.window
+            click(w, NSPoint(x: 262, y: (w?.contentView?.bounds.height ?? 0) - 27))   // имя в заголовке справа
+        }
+        at(0.8) {
+            check(m.sheet == .editPerson(starIds[2]), "клик по имени открыл карточку: \(String(describing: m.sheet))")
+            snapshot("s1-card")
+            let sheet = dashboard.window?.attachedSheet
+            click(sheet, NSPoint(x: 60, y: (sheet?.contentView?.bounds.height ?? 0) - 30))   // звёздочка
+        }
+        at(0.5) {
+            check(m.person(starIds[2])?.isStarred == true, "звёздочка в карточке отметилась щелчком")
+            check(order() == ["Ясень", "Эльза", "Юлиан"], "со звёздочкой — выше того, у кого свежая заметка: \(order())")
+            snapshot("s2-card-starred")
+            m.sheet = nil
+            m.toggleStar(starIds[1])
+        }
+        at(0.6) {
+            check(order() == ["Ясень", "Юлиан", "Эльза"], "вторая звёздочка — под первой: \(order())")
+            check(m.moveStarred(starIds[1], onto: starIds[2]) && order() == ["Юлиан", "Ясень", "Эльза"], "перестановка: \(order())")
+            m.undo()
+            check(order() == ["Ясень", "Юлиан", "Эльза"], "⌘Z вернул порядок")
+        }
+        at(0.4) { snapshot("s3-list"); dashboard.window?.close(); capture.open() }
+        at(0.3) { capture.expandForTest() }
+        at(0.6) {
+            shot("s4-panel")
+            pkey(53)
+            starIds.forEach { try? store()?.deletePerson($0) }
+            if let starNote { try? store()?.delete(starNote); try? store()?.emptyTrash() }
+        }
+
         part = "transfer"
         var exported: (people: [Person], notes: [Note])?
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("memka-selftest-\(UUID().uuidString).memka")

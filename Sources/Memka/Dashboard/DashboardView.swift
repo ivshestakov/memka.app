@@ -101,25 +101,36 @@ private struct Sidebar: View {
         .padding(.top, ui.compact ? 10 : 38)   // в окне — под его кнопками
     }
 
-    private func personRow(_ p: Person) -> some View {
-        row(.person(p.id), p.name, icon: "person", count: model.openCount(p.id))
+    @ViewBuilder private func personRow(_ p: Person) -> some View {
+        let r = row(.person(p.id), p.name, icon: p.isStarred ? "star.fill" : "person", count: model.openCount(p.id), starred: p.isStarred)
             .contextMenu { PersonMenu(model: model, person: p) }
+        // Перетаскиваются только имена со звёздочкой: остальные стоят по свежести заметок.
+        if p.isStarred, p.archivedAt == nil { r.draggable(PersonDrag.payload(p.id)) } else { r }
     }
 
-    private func row(_ section: DashboardModel.Section, _ title: String, icon: String, count: Int) -> some View {
-        SidebarRow(title: title, icon: icon, count: count,
-                   selected: !model.isSearching && model.section == section, active: model.pane == .people) { id in
+    private func row(_ section: DashboardModel.Section, _ title: String, icon: String, count: Int, starred: Bool = false) -> some View {
+        SidebarRow(title: title, icon: icon, count: count, starred: starred,
+                   selected: !model.isSearching && model.section == section, active: model.pane == .people) { item in
+            // Имя со звёздочкой — на другое такое же: встаёт на его место.
+            if let dragged = PersonDrag.id(from: item) {
+                guard case .person(let target) = section else { return false }
+                return model.moveStarred(dragged, onto: target)
+            }
+            guard let id = UUID(uuidString: item) else { return false }
             switch section {
             case .inbox: model.moveNote(id, to: .inbox)
             case .person(let p): model.moveNote(id, to: .person(p))
             case .trash: model.delete(id)
             }
+            return true
         }
         .id(section)
         .onTapGesture {
             ui.unfocus()
             model.select(section)
             model.pane = .people
+            // Двойной клик по имени — его карточка.
+            if case .person(let id) = section, (NSApp.currentEvent?.clickCount ?? 1) >= 2 { model.sheet = .editPerson(id) }
         }
         .accessibilityAddTraits(.isButton)
     }
@@ -128,13 +139,16 @@ private struct Sidebar: View {
 private struct SidebarRow: View {
     let title: String, icon: String
     let count: Int
+    let starred: Bool
     let selected: Bool, active: Bool
-    let onDrop: (UUID) -> Void
+    /// true — принято.
+    let onDrop: (String) -> Bool
     @State private var targeted = false
 
     var body: some View {
         HStack(spacing: 7) {
-            Image(systemName: icon).frame(width: 16).foregroundStyle(selected && active ? .white : .secondary)
+            Image(systemName: icon).font(starred ? .system(size: 11) : .body).frame(width: 16)
+                .foregroundStyle(selected && active ? AnyShapeStyle(.white) : starred ? AnyShapeStyle(Color.yellow) : AnyShapeStyle(.secondary))
             Text(title).lineLimit(1)
             Spacer(minLength: 4)
             if count > 0 {
@@ -147,11 +161,15 @@ private struct SidebarRow: View {
             targeted ? Color.accentColor.opacity(0.35) : selected ? (active ? Color.accentColor : Color.primary.opacity(0.1)) : .clear))
         .contentShape(Rectangle())
         .dropDestination(for: String.self) { items, _ in
-            let ids = items.compactMap(UUID.init(uuidString:))
-            ids.forEach(onDrop)
-            return !ids.isEmpty
+            items.map(onDrop).contains(true)
         } isTargeted: { targeted = $0 }
     }
+}
+
+/// Что лежит в перетаскивании имени (у заметки — просто её id).
+private enum PersonDrag {
+    static func payload(_ id: UUID) -> String { "star:" + id.uuidString }
+    static func id(from s: String) -> UUID? { s.hasPrefix("star:") ? UUID(uuidString: String(s.dropFirst(5))) : nil }
 }
 
 private struct PersonMenu: View {
@@ -159,6 +177,7 @@ private struct PersonMenu: View {
     let person: Person
 
     var body: some View {
+        Button(person.isStarred ? L("Снять звёздочку") : L("Отметить звёздочкой")) { model.toggleStar(person.id) }
         Button(L("Имя и псевдонимы…")) { model.sheet = .editPerson(person.id) }
         Button(L("Объединить с…")) { model.sheet = .mergePerson(person.id) }.disabled(model.people.count < 2)
         Divider()
@@ -189,7 +208,14 @@ private struct NotesPane: View {
 
     private var header: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text(model.title).font(ui.compact ? .headline : .title2.bold()).lineLimit(1)
+            if !model.isSearching, case .person(let id) = model.section {
+                Button { ui.unfocus(); model.sheet = .editPerson(id) } label: {
+                    Text(model.title).font(ui.compact ? .headline : .title2.bold()).lineLimit(1).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).help(L("Имя, псевдонимы и звёздочка"))
+            } else {
+                Text(model.title).font(ui.compact ? .headline : .title2.bold()).lineLimit(1)
+            }
             if !model.isSearching, case .person(let id) = model.section, let p = model.person(id) {
                 if !p.aliases.isEmpty { Text(p.aliases.joined(separator: ", ")).foregroundStyle(.secondary).lineLimit(1) }
                 Menu { PersonMenu(model: model, person: p) } label: { Image(systemName: "ellipsis.circle") }

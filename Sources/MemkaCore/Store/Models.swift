@@ -8,13 +8,17 @@ public struct Person: Codable, Identifiable, Equatable, Sendable {
     public var aliases: [String]
     public let createdAt: Date
     public var archivedAt: Date?
+    /// Место среди людей со звёздочкой (они всегда сверху); nil — без звёздочки.
+    public var starOrder: Int?
+    public var isStarred: Bool { starOrder != nil }
 
-    public init(id: UUID = UUID(), name: String, aliases: [String] = [], createdAt: Date, archivedAt: Date? = nil) {
+    public init(id: UUID = UUID(), name: String, aliases: [String] = [], createdAt: Date, archivedAt: Date? = nil, starOrder: Int? = nil) {
         self.id = id
         self.name = name
         self.aliases = aliases
         self.createdAt = createdAt
         self.archivedAt = archivedAt
+        self.starOrder = starOrder
     }
 }
 

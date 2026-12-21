@@ -68,7 +68,19 @@ struct PersonEditor: View {
     }
 
     var body: some View {
+        let starred = model.person(person.id)?.isStarred == true
         VStack(alignment: .leading, spacing: 14) {
+            // Сразу, без «Сохранить»: имя в полях при этом не трогается.
+            Button { model.toggleStar(person.id) } label: {
+                Label {
+                    Text(starred ? L("Со звёздочкой — всегда сверху") : L("Отметить звёздочкой")).foregroundStyle(starred ? .primary : .secondary)
+                } icon: {
+                    Image(systemName: starred ? "star.fill" : "star").foregroundStyle(starred ? AnyShapeStyle(Color.yellow) : AnyShapeStyle(.secondary))
+                }
+                .font(.title3).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(starred ? L("Порядок таких имён меняется перетаскиванием") : "")
             Form {
                 TextField(L("Имя"), text: $name).focused($focused)
                 TextField(L("Псевдонимы"), text: $aliases, prompt: Text(L("Паша, папа")))

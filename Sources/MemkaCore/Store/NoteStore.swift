@@ -200,6 +200,29 @@ public final class NoteStore {
         try updatePerson(person)
     }
 
+    /// Звёздочка: человек всегда сверху. Новая встаёт последней среди отмеченных.
+    public func setStarred(_ id: UUID, _ starred: Bool) throws {
+        guard var person = people.first(where: { $0.id == id }) else { throw StoreError.notFound(id) }
+        guard person.isStarred != starred else { return }
+        person.starOrder = starred ? (people.compactMap(\.starOrder).max() ?? -1) + 1 : nil
+        try updatePerson(person)
+    }
+
+    /// Человека со звёздочкой перетащили на другого: он встаёт на его место, остальные сдвигаются.
+    public func moveStarred(_ id: UUID, onto target: UUID) throws {
+        var order = people.filter(\.isStarred).sorted { $0.starOrder! < $1.starOrder! }.map(\.id)
+        guard let from = order.firstIndex(of: id), let to = order.firstIndex(of: target), from != to else { return }
+        order.remove(at: from)
+        order.insert(id, at: to)   // вниз — после цели, вверх — перед ней
+        let place = Dictionary(uniqueKeysWithValues: order.enumerated().map { ($1, $0) })
+        try commit(people: people.map { p in
+            guard let n = place[p.id], n != p.starOrder else { return p }
+            var q = p
+            q.starOrder = n
+            return q
+        }, notes: notes)
+    }
+
     /// Удаляет человека; его заметки остаются — уходят в «Я» (или к другим своим людям).
     public func deletePerson(_ id: UUID) throws {
         guard people.contains(where: { $0.id == id }) else { throw StoreError.notFound(id) }
@@ -212,6 +235,7 @@ public final class NoteStore {
         guard let from = people.first(where: { $0.id == source }) else { throw StoreError.notFound(source) }
         guard var to = people.first(where: { $0.id == target }) else { throw StoreError.notFound(target) }
         to.aliases = Person.cleanAliases(to.aliases + [from.name] + from.aliases, name: to.name)
+        to.starOrder = to.starOrder ?? from.starOrder
         try commit(people: people.filter { $0.id != source }.map { $0.id == target ? to : $0 },
                    notes: replacePerson(source, with: target))
     }

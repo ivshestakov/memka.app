@@ -1,4 +1,5 @@
 import Foundation
+import NaturalLanguage
 import Testing
 @testable import MemkaCore
 
@@ -118,7 +119,21 @@ let phrases: [Phrase] = [
 @Suite struct LanguageTests {
     let parser = RuleParser()
 
+    /// Имена в этих фразах узнаёт только языковой движок macOS (фамилии нет в наших словарях, «asked» — форма «ask»).
+    /// Система держит его данные не всегда и догружает сама; без них фраза разбирается хуже — это не ошибка правил.
+    private static let needSystemData: Set<String> = ["García contrato", "Dupont contrat", "Mike asked to write to Emma"]
+
+    private static func hasSystemData(_ l: Language) -> Bool {
+        let schemes = NLTagger.availableTagSchemes(for: .word, language: NLLanguage(l.rawValue))
+        return schemes.contains(.lemma) && schemes.contains(.nameType)
+    }
+
     private func check(_ p: Phrase, _ parser: RuleParser) {
+        guard Self.needSystemData.contains(p.phrase), !Self.hasSystemData(p.language) else { return verify(p, parser) }
+        withKnownIssue("на этом Mac нет языковых данных macOS: \(p.language)", isIntermittent: true) { verify(p, parser) }
+    }
+
+    private func verify(_ p: Phrase, _ parser: RuleParser) {
         let r = parser.parse(p.phrase, people: people, today: today)
         let who: String? = switch r.defaultCandidate?.kind {
         case .known(let id)?: people.first { $0.id == id }!.name

@@ -49,13 +49,20 @@ public final class DashboardModel {
     public var isSearching: Bool { !normalizedQuery.isEmpty }
     private var normalizedQuery: String { RussianText.normalize(query.trimmingCharacters(in: .whitespaces)) }
 
-    /// Сначала люди с открытыми пунктами (по самой свежей заметке), потом остальные по имени.
+    /// Сначала со звёздочкой — в порядке, который задал пользователь; потом люди с открытыми пунктами
+    /// (по самой свежей заметке), потом остальные по имени.
     public var activePeople: [Person] {
         var latest: [UUID: Date] = [:]
         for n in notes where !n.isDone && !n.isDeleted {
             for id in n.personIds { latest[id] = max(latest[id] ?? .distantPast, n.createdAt) }
         }
         return people.filter { $0.archivedAt == nil }.sorted { a, b in
+            switch (a.starOrder, b.starOrder) {
+            case let (x?, y?): return x < y
+            case (_?, nil): return true
+            case (nil, _?): return false
+            default: break
+            }
             switch (latest[a.id], latest[b.id]) {
             case let (x?, y?) where x != y: return x > y
             case (_?, nil): return true
@@ -250,6 +257,19 @@ public final class DashboardModel {
         p.aliases = Person.cleanAliases(aliases + (oldWords.isSubset(of: newWords) ? [] : [p.name]), name: clean)
         p.name = clean
         return perform { try store.updatePerson(p) }
+    }
+
+    public func toggleStar(_ id: UUID) {
+        guard let p = person(id) else { return }
+        perform { try store.setStarred(id, !p.isStarred) }
+    }
+
+    /// Перетащили имя со звёздочкой на другое имя. true — это была перестановка (даже если место не изменилось).
+    @discardableResult
+    public func moveStarred(_ id: UUID, onto target: UUID) -> Bool {
+        guard person(id)?.isStarred == true, person(target)?.isStarred == true else { return false }
+        if id != target { perform { try store.moveStarred(id, onto: target) } }
+        return true
     }
 
     public func setArchived(_ id: UUID, _ archived: Bool) {

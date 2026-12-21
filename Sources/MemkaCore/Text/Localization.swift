@@ -126,6 +126,11 @@ enum Translations {
     Разрешить… | Дозволити… | Allow… | Consenti… | Permitir… | Permitir… | Erlauben… | Autoriser…
     Попробовать | Спробувати | Try it | Prova | Probar ahora | Experimentar | Ausprobieren | Essayer
     Проверить обновления… | Перевірити оновлення… | Check for Updates… | Verifica aggiornamenti… | Buscar actualizaciones… | Procurar atualizações… | Nach Updates suchen… | Rechercher les mises à jour…
+    Отметить звёздочкой | Позначити зірочкою | Add Star | Aggiungi stella | Añadir estrella | Adicionar estrela | Mit Stern markieren | Ajouter une étoile
+    Снять звёздочку | Зняти зірочку | Remove Star | Rimuovi stella | Quitar estrella | Remover estrela | Stern entfernen | Retirer l’étoile
+    Со звёздочкой — всегда сверху | Із зірочкою — завжди вгорі | Starred, always on top | Con stella, sempre in alto | Con estrella, siempre arriba | Com estrela, sempre no topo | Mit Stern, immer oben | Avec étoile, toujours en haut
+    Имя, псевдонимы и звёздочка | Ім’я, псевдоніми та зірочка | Name, aliases and star | Nome, alias e stella | Nombre, alias y estrella | Nome, alcunhas e estrela | Name, Spitznamen und Stern | Nom, alias et étoile
+    Порядок таких имён меняется перетаскиванием | Порядок таких імен змінюється перетягуванням | Drag starred names to reorder them | Trascina i nomi con stella per riordinarli | Arrastra los nombres con estrella para ordenarlos | Arraste os nomes com estrela para os ordenar | Namen mit Stern per Ziehen sortieren | Faites glisser les noms avec étoile pour les ranger
     Очистить корзину | Очистити кошик | Empty Trash | Svuota il cestino | Vaciar la papelera | Esvaziar o lixo | Papierkorb leeren | Vider la corbeille
     Удалить насовсем · ⌘Z — вернуть | Видалити назавжди · ⌘Z — повернути | Delete for good · ⌘Z to undo | Elimina definitivamente · ⌘Z per annullare | Eliminar definitivamente · ⌘Z para deshacer | Eliminar definitivamente · ⌘Z para anular | Endgültig löschen · ⌘Z widerruft | Supprimer définitivement · ⌘Z pour annuler
     Перенос на другой Mac | Перенесення на інший Mac | Moving to another Mac | Trasferimento su un altro Mac | Pasar a otro Mac | Passar para outro Mac | Umzug auf einen anderen Mac | Transfert vers un autre Mac
