@@ -9,6 +9,12 @@ public final class RuleParser: NoteParser {
     /// Язык фраз; nil — определять по каждой фразе.
     public var language: Language?
 
+    /// Языки, для которых есть данные macOS; по умолчанию — все (`LanguageData`).
+    public var taggedLanguages: Set<Language> {
+        get { lemmatizer.languages }
+        set { lemmatizer.languages = newValue }
+    }
+
     private let lemmatizer = Lemmatizer()
     private let calendar: Calendar
 

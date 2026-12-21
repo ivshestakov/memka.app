@@ -22,6 +22,8 @@ Notes are one readable JSON file on your Mac, with daily backups. No account, no
 
 Once a day Memka asks panic-kit.com whether there is a new version. The request carries nothing about you, your Mac or your notes, and you can turn it off in Settings.
 
+macOS keeps the language data that helps recognise names only while it has room for it. When data for your language is missing, Memka asks macOS to download it from Apple, at most once a week and never over a metered connection. Apple gets a language, not your notes.
+
 There is one optional exception for notes: you can add your own Claude API key in Settings. Then the text of each *new* note, today's date, and the names and aliases of your people are sent to Anthropic, and Claude Haiku corrects what the built-in rules got wrong. The key is kept in the macOS Keychain. Offline, or without a key, the built-in rules do the work.
 
 ## Install

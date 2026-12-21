@@ -3,6 +3,7 @@ import AppKit
 /// Параметры запуска.
 /// - `--selftest` — самопроверка во временной папке данных, без системных хоткеев; код выхода 0/1.
 /// - `--data-dir <путь>` — другая папка данных.
+/// - `--language-data [коды]` — не приложение, а его помощник (`LanguageDataHelper`).
 struct LaunchOptions {
     var selfTest = false
     var dataDirectory: URL?
@@ -18,6 +19,10 @@ struct LaunchOptions {
         }
         return o
     }
+}
+
+if let i = CommandLine.arguments.firstIndex(of: LanguageDataHelper.argument) {
+    LanguageDataHelper.run(Array(CommandLine.arguments[(i + 1)...]))
 }
 
 let options = LaunchOptions.parse(CommandLine.arguments)

@@ -18,6 +18,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let haiku: HaikuController
     private var welcome: WelcomeController!
     private var updater: Updater?
+    private var languageData: LanguageDataLoader?
     private var transfer: TransferController!
     /// Файлы `.memka`, открытые до того, как приложение собралось (двойной щелчок при закрытой Memka).
     private var pendingFiles: [URL] = []
@@ -51,6 +52,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if self.parser.language != self.settings.phraseLanguage {
                 self.parser.language = self.settings.phraseLanguage
                 self.dashboard?.model.parser = self.parser   // «Разложить по людям» зависит от разбора
+                self.refreshLanguageData()
             }
         }
         settings.onLanguage = { [weak self] in
@@ -58,13 +60,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             NSApp.mainMenu = self.mainMenu()
             self.statusItem.button?.toolTip = Self.toolTip
             self.capture.languageChanged()
+            self.refreshLanguageData()
         }
         capture.onSave = { [weak self] note in self?.saveNote(note) ?? false }
         capture.parser = parser
         capture.people = { [weak self] in self?.store?.people ?? [] }
         restoreDraft()
         parser.language = settings.phraseLanguage
-        parser.warmUp()
+        if options.selfTest {
+            parser.warmUp()
+        } else {
+            parser.taggedLanguages = []   // до ответа помощника, доли секунды
+            let loader = LanguageDataLoader(defaults: .standard)
+            loader.onAvailable = { [weak self] new in
+                self?.parser.taggedLanguages.formUnion(new)
+                self?.parser.warmUp()
+            }
+            languageData = loader
+            refreshLanguageData()
+            // Memka работает неделями: не было сети или данных — попробовать завтра.
+            Timer.scheduledTimer(withTimeInterval: 86400, repeats: true) { [weak self] _ in self?.refreshLanguageData() }
+        }
 
         if let store {
             let d = DashboardController(store: store)
@@ -169,6 +185,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             report(L("Не удалось прочитать данные: {0}", error.localizedDescription) + "\n\n"
                 + L("Заметки не сохраняются, файл не тронут. Папка: {0}", s.directory.path))
         }
+    }
+
+    private func refreshLanguageData() {
+        languageData?.refresh(wanted: LanguageData.wanted(phraseLanguage: settings.phraseLanguage, interface: settings.language,
+                                                          notes: store?.notes ?? []))
     }
 
     private func saveNote(_ note: NoteDraft) -> Bool {

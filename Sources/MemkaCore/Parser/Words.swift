@@ -98,11 +98,13 @@ final class Lemmatizer {
     struct Tag { var lemma: String?; var isPersonal = false; var isPlace = false }
     private let lemmas = NLTagger(tagSchemes: [.lemma])
     private let full = NLTagger(tagSchemes: [.lemma, .nameType])
+    /// К остальным языкам `NLTagger` не обращаемся: спросив без данных, процесс не увидит их до перезапуска (`LanguageData`).
+    var languages = Set(LanguageData.supported)
 
     /// Слово (по его началу в строке) → лемма, как её дал NLTagger (имена собственные — с заглавной), и тип имени.
-    /// Украинского NLTagger не знает; русские имена по типу не находит.
+    /// Нет данных — пусто, как и от самого NLTagger. Украинского он не знает; русские имена по типу не находит.
     func tags(in s: String, _ language: Language) -> [String.Index: Tag] {
-        guard !s.isEmpty, language != .uk else { return [:] }
+        guard !s.isEmpty, languages.contains(language) else { return [:] }
         let tagger = language == .ru ? lemmas : full
         tagger.string = s
         tagger.setLanguage(NLLanguage(language.rawValue), range: s.startIndex..<s.endIndex)
