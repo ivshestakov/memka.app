@@ -3,6 +3,7 @@
 # Приложение для себя собирает scripts/release.sh, ставит scripts/install.sh.
 #   APP, BUNDLE_ID, TIMESTAMP, FEED_URL — для release.sh. Версия — из VERSION.
 #   Без FEED_URL сборка не обновляется и в сеть за обновлениями не ходит.
+#   PROFILE — файл профиля Developer ID с правом на iCloud. Без него сборка без общего списка.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -51,6 +52,31 @@ if [[ "$BUNDLE_ID" == "com.ivshestakov.memoryapp" ]]; then
     </dict></array>"
 fi
 
+# Право на iCloud даёт профиль внутри приложения; CloudKit без этого права завершил бы программу,
+# поэтому контейнер в Info.plist пишем только вместе с профилем.
+CLOUD=""
+RIGHTS=()
+if [[ -n "${PROFILE:-}" ]]; then
+    CONTAINER="iCloud.com.panic-kit.memka"
+    TEAM="975ZZPJQNB"
+    ENTITLEMENTS="$(mktemp -d)/Memka.entitlements"
+    cat > "$ENTITLEMENTS" <<ENT
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+    <key>com.apple.application-identifier</key><string>${TEAM}.${BUNDLE_ID}</string>
+    <key>com.apple.developer.team-identifier</key><string>${TEAM}</string>
+    <key>com.apple.developer.aps-environment</key><string>production</string>
+    <key>com.apple.developer.icloud-container-environment</key><string>Production</string>
+    <key>com.apple.developer.icloud-services</key><array><string>CloudKit</string></array>
+    <key>com.apple.developer.icloud-container-identifiers</key><array><string>${CONTAINER}</string></array>
+</dict></plist>
+ENT
+    cp "$PROFILE" "$APP/Contents/embedded.provisionprofile"
+    CLOUD="<key>MemkaCloudContainer</key><string>${CONTAINER}</string>"
+    RIGHTS=(--entitlements "$ENTITLEMENTS")
+fi
+
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -70,6 +96,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <key>CFBundleLocalizations</key><array><string>en</string><string>uk</string><string>ru</string><string>it</string><string>es</string><string>pt-PT</string><string>de</string><string>fr</string></array>
     ${UPDATES}
     ${DOCS}
+    ${CLOUD}
     ${PLIST_EXTRA:-}
     <key>NSHumanReadableCopyright</key><string>Ivan Shestakov</string>
 </dict>
@@ -82,7 +109,8 @@ sign() { codesign --force "${TIMESTAMP:---timestamp=none}" --options runtime --s
 if [[ -n "$IDENTITY" ]]; then
     # Изнутри наружу: сначала вложенное в Sparkle, потом само приложение.
     SP="$APP/Contents/Frameworks/Sparkle.framework/Versions/B"
-    for x in "$SP"/XPCServices/*.xpc "$SP/Autoupdate" "$SP/Updater.app" "$APP/Contents/Frameworks/Sparkle.framework" "$APP"; do sign "$x"; done
+    for x in "$SP"/XPCServices/*.xpc "$SP/Autoupdate" "$SP/Updater.app" "$APP/Contents/Frameworks/Sparkle.framework"; do sign "$x"; done
+    sign ${RIGHTS[@]+"${RIGHTS[@]}"} "$APP"
 else
     echo "warning: Developer ID не найден — подпись ad-hoc, разрешения придётся выдавать после каждой сборки" >&2
     codesign --force --deep --sign - "$APP"

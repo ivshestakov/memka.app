@@ -26,6 +26,9 @@ enum SelfTest {
         if ProcessInfo.processInfo.environment["SELFTEST_ONLY"] == "today", let s = store() {
             return TodayProbe.run(store: s, model: dashboard.model)
         }
+        if ProcessInfo.processInfo.environment["SELFTEST_ONLY"] == "cards", let s = store() {
+            return CardsShot.run(store: s, model: dashboard.model)
+        }
         if ProcessInfo.processInfo.environment["SELFTEST_ONLY"] == "demo", let s = store() {
             return DemoShot.run(capture: capture, settings: settings, store: s, model: dashboard.model)
         }
@@ -273,7 +276,9 @@ enum SelfTest {
         }
         at(0.2) { check(m.title == "Иван", "↓ → «\(m.title)»"); dkey(124) }
         at(0.2) { check(m.pane == .notes && selectedText() == "Отдать долг", "→ в список, просроченная первой: «\(selectedText())»"); snapshot("2-person"); dkey(49, " ") }
-        at(0.4) { check(selectedText() == "Созвониться" && m.doneNotes.count == 1, "пробел отметил, выделение на «\(selectedText())»"); dkey(6, "я", .command) }
+        at(0.4) { check(m.sheet != nil && m.doneNotes.isEmpty, "пробел спросил, что сделано"); type("договорились"); key(36, "\r") }
+        at(0.5) { check(m.doneNotes.first?.statuses.last?.text == "договорились", "итог записан") }
+        at(0.1) { check(selectedText() == "Созвониться" && m.doneNotes.count == 1, "пробел отметил, выделение на «\(selectedText())»"); dkey(6, "я", .command) }
         at(0.3) { check(m.doneNotes.isEmpty && selectedText() == "Отдать долг", "⌘Z в русской раскладке вернул"); dkey(51) }
         at(0.3) { check(m.trashCount == 1, "⌫ → корзина"); m.select(.trash) }
         at(0.4) { snapshot("2b-trash"); m.emptyTrash() }
@@ -408,7 +413,8 @@ enum SelfTest {
             pkey(125)
         }
         at(0.3) { check(list().isKeyWindow && capture.isVisible, "↓ перевёл в список, окошки не закрылись"); pkey(49) }
-        at(0.4) { check(m.notes.contains { $0.text == "Новый пункт" && $0.isDone }, "пробел отметил"); pkey(6, .command) }
+        at(0.4) { check(m.sheet != nil && list().firstResponder is NSTextView, "пробел спросил, что сделано; курсор в поле"); shot("p1-complete"); pkey(36) }
+        at(0.4) { check(m.notes.contains { $0.text == "Новый пункт" && $0.isDone }, "пустой Enter отметил"); pkey(6, .command) }
         at(0.3) { check(!m.notes.contains { $0.isDone && $0.text == "Новый пункт" }, "⌘Z вернул"); pkey(36) }
         at(0.5) {
             check(m.sheet != nil && capture.isVisible, "Enter открыл правку внутри окошка"); shot("p2-card")
@@ -506,6 +512,15 @@ enum SelfTest {
         at(0.5) {
             check(m.sheet == nil && find("Полить цветы")?.comment == "- **роза**\n- *фикус*\nитог", "⌘Enter сохранил: «\(find("Полить цветы")?.comment ?? "nil")»")
             shot("n3-list")
+            find("Полить цветы").map { m.sheet = .editNote($0.id) }
+        }
+        at(0.5) { key(48, "\t") }
+        at(0.3) { key(48, "\t") }
+        at(0.3) { type("полил фикус"); key(36, "\r") }
+        at(0.3) { check(m.sheet != nil && find("Полить цветы")?.statuses.count == 1, "Enter записал статус, карточка открыта"); type("осталась роза"); key(36, "\r") }
+        at(0.3) { check(find("Полить цветы")?.statuses.map(\.text) == ["полил фикус", "осталась роза"], "второй статус подряд"); shot("n3b-statuses"); key(36, "\r") }
+        at(0.4) {
+            check(m.sheet == nil, "Enter в пустом статусе сохранил карточку"); shot("n3c-list")
             mark("23 слово — это человек")
             WordMenu.pickForTest = { asked.append($0) }
             // Список в «Я»: строки сверху вниз, первое слово — сразу за кружком.
@@ -606,7 +621,11 @@ enum SelfTest {
             todayClick(NSPoint(x: 21, y: (capture.todayForTest?.frame.height ?? 0) - 52))   // её кружок
         }
         at(0.5) {
-            check(find("Продлить домен")?.isDone == true, "кружок отметил сделанным")
+            check(m.sheet != nil && list().firstResponder is NSTextView, "кружок спросил, что сделано; курсор в поле")
+            type("оплатил"); key(36, "\r")
+        }
+        at(0.5) {
+            check(find("Продлить домен")?.isDone == true && find("Продлить домен")?.statuses.last?.text == "оплатил", "Enter записал итог")
             m.undo()
             check(find("Продлить домен")?.isDone == false, "⌘Z вернул")
             key(126, ""); key(126, ""); key(126, ""); key(126, "")

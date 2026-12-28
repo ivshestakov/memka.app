@@ -9,6 +9,8 @@ public final class DashboardModel {
     /// Открытая карточка поверх окна.
     public enum Sheet: Identifiable, Hashable, Sendable {
         case editNote(UUID), moveNote(UUID), editPerson(UUID), mergePerson(UUID)
+        /// Поставили галочку: спрашиваем, чем закончилось.
+        case completeNote(UUID)
         public var id: Self { self }
     }
 
@@ -90,7 +92,7 @@ public final class DashboardModel {
         let q = normalizedQuery
         if !q.isEmpty {
             return notes.filter { n in
-                !n.isDeleted && ([n.text, n.rawText, n.comment.map { RichText(markdown: $0).plain } ?? ""] + names(of: n)).contains { RussianText.normalize($0).contains(q) }
+                !n.isDeleted && ([n.text, n.rawText, n.comment.map { RichText(markdown: $0).plain } ?? ""] + n.statuses.map(\.text) + names(of: n)).contains { RussianText.normalize($0).contains(q) }
             }
         }
         switch section {
@@ -113,8 +115,10 @@ public final class DashboardModel {
         }
     }
     /// Что сделать сегодня: срок сегодня или уже прошёл, самые просроченные выше. Людей из архива не показываем.
-    public func dueNotes(today: Day) -> [Note] {
-        let archived = Set(archivedPeople.map(\.id))
+    public func dueNotes(today: Day) -> [Note] { Self.dueNotes(people: people, notes: notes, today: today) }
+
+    public static func dueNotes(people: [Person], notes: [Note], today: Day) -> [Note] {
+        let archived = Set(people.filter { $0.archivedAt != nil }.map(\.id))
         return notes.filter { n in
             guard let due = n.due, due <= today, !n.isDone, !n.isDeleted else { return false }
             return n.personIds.isEmpty || !n.personIds.allSatisfy(archived.contains)
@@ -201,6 +205,29 @@ public final class DashboardModel {
 
     // MARK: Команды
 
+    /// Галочка: снять — сразу, поставить — спросив итог.
+    public func askDone(_ id: UUID) {
+        guard let n = note(id), !n.isDeleted else { return }
+        if n.isDone { toggleDone(id) } else { sheet = .completeNote(id) }
+    }
+
+    /// Итог можно не писать.
+    public func complete(_ id: UUID, status: String) {
+        sheet = nil
+        guard let n = note(id), !n.isDeleted, !n.isDone else { return }
+        keepingPlace(id) { perform { try store.setDone(id, true, status: status) } }
+    }
+
+    /// false — пустой не сохраняем.
+    @discardableResult
+    public func addStatus(_ id: UUID, _ text: String) -> Bool {
+        let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard note(id) != nil, !clean.isEmpty else { return false }
+        return perform { try store.addStatus(id, clean) }
+    }
+
+    public func deleteStatus(_ id: UUID, _ status: UUID) { perform { try store.deleteStatus(id, status) } }
+
     /// Отметить/снять. Выделение переходит на следующий пункт.
     public func toggleDone(_ id: UUID) {
         guard let n = note(id), !n.isDeleted else { return }
@@ -239,11 +266,16 @@ public final class DashboardModel {
     }
 
     /// `comment` — Markdown. Пустой текст не сохраняется (false).
+    /// `opened` — какой заметка была, когда открыли карточку: чего в ней не меняли, то остаётся как сейчас —
+    /// пока карточка открыта, правка могла прийти с другого устройства.
     @discardableResult
-    public func editNote(_ id: UUID, text: String, comment: String, due: Day?) -> Bool {
+    public func editNote(_ id: UUID, text: String, comment: String, due: Day?, opened: Note? = nil) -> Bool {
         let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard var n = note(id), !clean.isEmpty else { return false }
-        (n.text, n.comment, n.due) = (clean, RichText(markdown: comment).trimmed?.markdown, due)
+        let was = opened ?? n
+        if text != was.text { n.text = clean }
+        if comment != was.comment ?? "" { n.comment = RichText(markdown: comment).trimmed?.markdown }
+        if due != was.due { n.due = due }
         return perform { try store.update(n) }
     }
 

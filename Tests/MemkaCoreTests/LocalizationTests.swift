@@ -23,10 +23,12 @@ import Testing
 
     /// Каждая `L("…")` в коде есть в таблице, и в таблице нет лишнего.
     @Test func tableMatchesCode() throws {
-        let sources = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-            .deletingLastPathComponent().appendingPathComponent("Sources")
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         var used: Set<String> = []
-        for case let url as URL in FileManager.default.enumerator(at: sources, includingPropertiesForKeys: nil)! where url.pathExtension == "swift" {
+        let files = ["Sources", "Mobile"].flatMap {
+            FileManager.default.enumerator(at: root.appendingPathComponent($0), includingPropertiesForKeys: nil)!.compactMap { $0 as? URL }
+        }
+        for url in files where url.pathExtension == "swift" {
             if url.lastPathComponent == "Localization.swift" { continue }
             let code = try String(contentsOf: url, encoding: .utf8)
             used.formUnion(code.matches(of: /\bL\("([^"]+)"/).map { String($0.output.1) })

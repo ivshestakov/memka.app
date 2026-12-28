@@ -45,6 +45,7 @@ struct DashboardView: View {
     @ViewBuilder private func cardContent(_ sheet: DashboardModel.Sheet) -> some View {
         switch sheet {
         case .editNote(let id): if let n = model.note(id) { NoteEditor(model: model, note: n) }
+        case .completeNote(let id): if let n = model.note(id) { CompleteNote(model: model, note: n) }
         case .editPerson(let id): if let p = model.person(id) { PersonEditor(model: model, person: p) }
         case .moveNote(let id): DestinationPicker(model: model, mode: .move(id))
         case .mergePerson(let id): DestinationPicker(model: model, mode: .merge(id))
@@ -270,7 +271,7 @@ private struct NotesPane: View {
     private func row(_ n: Note) -> some View {
         NoteRow(note: n, context: context(n), today: ui.today,
                 selected: model.selectedNote == n.id, active: model.pane == .notes || model.isSearching,
-                check: { n.isDeleted ? model.restore(n.id) : model.toggleDone(n.id) },
+                check: { n.isDeleted ? model.restore(n.id) : model.askDone(n.id) },
                 onWord: n.isDeleted ? nil : { WordMenu.ask(model, $0, n) })
             .id(n.id)
             .onTapGesture {
@@ -328,6 +329,10 @@ private struct NoteRow: View {
                 WordsText(text: note.text, onWord: onWord).font(.system(size: 14)).strikethrough(note.isDone)
                     .foregroundStyle(note.isDone || note.isDeleted ? .secondary : .primary)
                     .fixedSize(horizontal: false, vertical: true)
+                if let headline = note.headline(locale: Language.current.locale) {
+                    if note.isDone, headline.date == nil { Text(headline.text).font(.callout).foregroundStyle(.secondary) }   // итога не написали
+                    else { StatusBadge(headline: headline, isDone: note.isDone) }
+                }
                 if let comment = note.comment { Text(RichText(markdown: comment).attributed).font(.callout).foregroundStyle(.secondary).lineLimit(4) }
                 if let context { Text(context).font(.callout).foregroundStyle(.secondary) }
             }

@@ -89,7 +89,7 @@ struct TodayView: View {
 
     private func row(_ n: Note) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Button { model.toggleDone(n.id) } label: {
+            Button { model.askDone(n.id) } label: {
                 Image(systemName: "circle").font(.system(size: 14)).foregroundStyle(.secondary)
             }
             .buttonStyle(.plain).accessibilityLabel(L("Отметить сделанным"))

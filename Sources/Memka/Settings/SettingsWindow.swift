@@ -1,4 +1,5 @@
 import AppKit
+import MemkaCloud
 import MemkaCore
 import ServiceManagement
 import SwiftUI
@@ -17,6 +18,9 @@ struct SettingsActions {
     var updater: Updater?
     var exportData: () -> Void = {}
     var importData: () -> Void = {}
+    /// nil — эта сборка без iCloud.
+    var cloud: CloudSwitch?
+    var mergeCloud: () -> Void = {}
 }
 
 final class SettingsController {
@@ -71,6 +75,7 @@ struct SettingsView: View {
                     ForEach(Language.allCases) { Text($0.title).tag(Language?.some($0)) }
                 }
             }
+            if let cloud = actions.cloud { CloudSection(cloud: cloud, merge: actions.mergeCloud) }
             LoginItemSection()
             Section(L("Открыть окошко")) {
                 LabeledContent(L("Правый ⌘ дважды")) {
@@ -138,6 +143,25 @@ struct SettingsView: View {
     private func refresh() {
         doubleTapWorks = actions.doubleTapWorks()
         stats = actions.stats()
+    }
+}
+
+/// Один список на всех устройствах с этим Apple ID.
+private struct CloudSection: View {
+    @Bindable var cloud: CloudSwitch
+    let merge: () -> Void
+
+    var body: some View {
+        Section {
+            Toggle(L("Общий список через iCloud"), isOn: $cloud.isOn)
+            if let text = cloud.status.text { Label(text, systemImage: cloud.status.icon).font(.callout).foregroundStyle(.secondary) }
+            if cloud.stopReason != nil { Button(L("Объединить с этим iCloud"), action: merge) }
+            if cloud.sync?.needsUpdate == true {
+                Label(L("Часть заметок записана более новой версией. Обновите Memka."), systemImage: "arrow.down.circle").font(.callout)
+            }
+        } footer: {
+            Text(L("Входить никуда не нужно: устройства с одним Apple ID видят один список. Заметки лежат в вашем личном iCloud.")).foregroundStyle(.secondary)
+        }
     }
 }
 

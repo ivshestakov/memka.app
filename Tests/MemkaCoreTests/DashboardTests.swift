@@ -31,6 +31,21 @@ private final class Desk {
 }
 
 @Suite struct DashboardTests {
+    /// Карточка открыта, а с другого устройства пришла правка: сохраняем только то, что меняли здесь.
+    @Test func openEditorKeepsWhatCameMeanwhile() throws {
+        let d = try Desk()
+        let opened = try d.note("Позвонить", due: "2027-01-01")
+        d.model.refresh()
+        var other = opened
+        (other.text, other.comment) = ("Позвонить в пять", "по поводу отпуска")
+        try d.store.update(other)
+        #expect(d.model.editNote(opened.id, text: "Позвонить", comment: "", due: Day("2027-02-02"), opened: opened))
+        let now = try #require(d.model.note(opened.id))
+        #expect(now.text == "Позвонить в пять" && now.comment == "по поводу отпуска" && now.due == Day("2027-02-02"))
+        #expect(d.model.editNote(opened.id, text: "Написать", comment: "", due: nil, opened: opened))
+        #expect(d.model.note(opened.id)?.text == "Написать" && d.model.note(opened.id)?.due == nil)
+    }
+
     /// Каждая команда: отмена возвращает ровно прежнее состояние, повтор — новое, и на диске то же.
     @Test func everyCommandUndoesAndRedoes() throws {
         let commands: [(String, (Desk, Note) -> Void)] = [

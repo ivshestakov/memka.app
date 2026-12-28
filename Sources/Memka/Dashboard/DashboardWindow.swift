@@ -50,7 +50,11 @@ final class DashboardController: NSObject {
     }
     private lazy var current: DashboardUI = ui
 
+    /// Список показали — пора проверить, нет ли нового с других устройств.
+    var onShow: (() -> Void)?
+
     func show() {
+        onShow?()
         if window == nil { build() }
         setActive(nil)
         model.refresh()
@@ -125,7 +129,7 @@ final class DashboardController: NSObject {
         case 48: if inNotes || shift { model.pane = .people } else { model.focusNotes() }   // Tab
         case 49:                                                           // пробел
             guard inNotes, let note else { return true }
-            model.note(note)?.isDeleted == true ? model.restore(note) : model.toggleDone(note)
+            model.note(note)?.isDeleted == true ? model.restore(note) : model.askDone(note)
         case 36, 76:                                                       // Enter
             if inNotes {
                 if let note, model.note(note)?.isDeleted == false { model.sheet = .editNote(note) }

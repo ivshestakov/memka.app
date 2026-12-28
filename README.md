@@ -14,17 +14,21 @@ Memka works out the person, the date and the reason, and puts the note on Emma's
 - **Eight languages**, detected automatically: English, Ukrainian, Russian, Italian, Spanish, Portuguese, German, French. The interface speaks the same eight.
 - **People first.** Every person has a checklist. Swipe down or press ↓ in the panel to see everyone, plus what is due today or overdue.
 - **Fixable.** Click a word in a note to say "this is a person" and the whole list is sorted again. ⌘Z undoes anything.
+- **Statuses.** Check a note and say how it ended, or add a short line whenever something moves. Each one keeps its date and time.
+- **Shared list, if you want it.** Turn on iCloud in Settings and every device with your Apple ID shows the same list.
 - **Comments** with bullets, bold, italic and strikethrough, all from the keyboard.
 
 ## Private by default
 
 Notes are one readable JSON file on your Mac, with daily backups. No account, no telemetry.
 
+The shared list is off until you turn it on. Then your notes are also kept in your private iCloud, encrypted, and your devices exchange them through Apple. We have no server and cannot see them.
+
 Once a day Memka asks panic-kit.com whether there is a new version. The request carries nothing about you, your Mac or your notes, and you can turn it off in Settings.
 
 macOS keeps the language data that helps recognise names only while it has room for it. When data for your language is missing, Memka asks macOS to download it from Apple, at most once a week and never over a metered connection. Apple gets a language, not your notes.
 
-There is one optional exception for notes: you can add your own Claude API key in Settings. Then the text of each *new* note, today's date, and the names and aliases of your people are sent to Anthropic, and Claude Haiku corrects what the built-in rules got wrong. The key is kept in the macOS Keychain. Offline, or without a key, the built-in rules do the work.
+There is one more optional exception for notes: you can add your own Claude API key in Settings. Then the text of each *new* note, today's date, and the names and aliases of your people are sent to Anthropic, and Claude Haiku corrects what the built-in rules got wrong. The key is kept in the macOS Keychain. Offline, or without a key, the built-in rules do the work.
 
 ## Install
 
@@ -70,6 +74,7 @@ scripts/build_app.sh          # dist-test/Memka.app
 ```
 
 - `Sources/MemkaCore` has the store, the phrase parser and the list model, without AppKit, covered by tests.
+- `Sources/MemkaCloud` exchanges the list through iCloud. It needs a provisioning profile, so your own build works without it.
 - `Sources/Memka` has the panels, hotkeys and settings.
 
 Code comments are in Russian.

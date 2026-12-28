@@ -1,0 +1,2 @@
+"NSMicrophoneUsageDescription" = "Memka слушает, только пока вы записываете голосовую заметку.";
+"NSSpeechRecognitionUsageDescription" = "Чтобы превратить голосовую заметку в текст. Если iPhone не может сам, распознаёт сервер Apple.";

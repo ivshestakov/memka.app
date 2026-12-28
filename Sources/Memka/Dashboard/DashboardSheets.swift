@@ -5,9 +5,13 @@ import SwiftUI
 struct NoteEditor: View {
     let model: DashboardModel
     let note: Note
+    @State private var opened: Note
     @State private var text: String
     @State private var comment: String
     @State private var commentFocus = 0
+    @State private var status = ""
+    @State private var statusFocus = 0
+    @State private var fieldsHeight: CGFloat = 300
     @State private var hasDue: Bool
     @State private var due: Date
     @FocusState private var focused: Bool
@@ -15,6 +19,7 @@ struct NoteEditor: View {
     init(model: DashboardModel, note: Note) {
         self.model = model
         self.note = note
+        _opened = State(initialValue: note)
         _text = State(initialValue: note.text)
         _comment = State(initialValue: note.comment ?? "")
         _hasDue = State(initialValue: note.due != nil)
@@ -23,32 +28,109 @@ struct NoteEditor: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Form {
-                TextField(L("Что"), text: $text, axis: .vertical).lineLimit(1...5).focused($focused)
-                    .onKeyPress(.tab) { commentFocus += 1; return .handled }
-                LabeledContent(L("Комментарий")) {
-                    CommentEditor(markdown: $comment, focusToken: commentFocus, onSubmit: { save() },
-                                  onCancel: { model.sheet = nil }, onTab: { focused = true }).frame(height: 96)
-                }
-                Toggle(L("Срок"), isOn: $hasDue)
-                if hasDue { DatePicker(L("Дата"), selection: $due, displayedComponents: .date) }
-            }
-            VStack(alignment: .leading, spacing: 4) {
-                Text(L("Записано — щёлкните по слову, если это человек:")).font(.caption).foregroundStyle(.secondary)
-                // Правки в карточке сначала сохраняем: заметка сейчас уйдёт к другому человеку.
-                WordsText(text: note.rawText, onWord: { WordMenu.ask(model, $0, note, before: save) }, click: true).font(.callout)
-            }
+            // Окошко захвата невысокое: не поместилось — прокручивается, кнопки остаются на виду.
+            ScrollView { fields.onGeometryChange(for: CGFloat.self, of: \.size.height) { fieldsHeight = $0 } }
+                .scrollBounceBehavior(.basedOnSize)
+                .frame(idealHeight: fieldsHeight, maxHeight: fieldsHeight)
             SheetButtons(model: model, title: L("Сохранить"), enabled: !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, action: { save() })
         }
         .padding(20).frame(width: 440)
         .onAppear { DispatchQueue.main.async { focused = true } }
     }
 
+    private var fields: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Form {
+                TextField(L("Что"), text: $text, axis: .vertical).lineLimit(1...5).focused($focused)
+                    .onKeyPress(.tab) { commentFocus += 1; return .handled }
+                LabeledContent(L("Комментарий")) {
+                    CommentEditor(markdown: $comment, focusToken: commentFocus, onSubmit: { save() },
+                                  onCancel: { model.sheet = nil }, onTab: { statusFocus += 1 }).frame(height: 72)
+                }
+                LabeledContent(L("Срок")) {
+                    HStack {
+                        Toggle(L("Срок"), isOn: $hasDue).labelsHidden()
+                        if hasDue { DatePicker(L("Дата"), selection: $due, displayedComponents: .date).labelsHidden() }
+                    }
+                }
+            }
+            Divider()
+            statuses
+            Divider()
+            VStack(alignment: .leading, spacing: 4) {
+                Text(L("Записано — щёлкните по слову, если это человек:")).font(.caption).foregroundStyle(.secondary)
+                // Правки в карточке сначала сохраняем: заметка сейчас уйдёт к другому человеку.
+                WordsText(text: note.rawText, onWord: { WordMenu.ask(model, $0, note, before: save) }, click: true).font(.callout)
+            }
+        }
+        .padding(2)   // рамка фокуса не обрезается прокруткой
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// Отдельный блок, не строка формы: нынешний статус крупно, поле для следующего (Enter — записан, поле снова пустое), ниже прежние.
+    private var statuses: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            let list = model.note(note.id)?.statuses ?? []
+            Text(L("Статус")).font(.headline)
+            if let now = list.last {
+                StatusBadge(headline: .init(text: now.text, date: now.at.statusLabel(locale: Language.current.locale)), isDone: false)
+                    .contextMenu { Button(L("Удалить")) { model.deleteStatus(note.id, now.id) } }
+            }
+            CommandTextField(text: $status, placeholder: L("Как идёт дело?"), focusToken: statusFocus) { command in
+                switch command {
+                case .submit: if model.addStatus(note.id, status) { status = "" } else { save() }
+                case .cancel: model.sheet = nil
+                case .up, .down: break
+                }
+            }
+            if list.count > 1 {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 6) {
+                        ForEach(list.dropLast().reversed()) { s in
+                            HStack(alignment: .firstTextBaseline) {
+                                Text(s.text).fixedSize(horizontal: false, vertical: true)
+                                Spacer(minLength: 8)
+                                Text(s.at.statusLabel(locale: Language.current.locale)).foregroundStyle(.secondary).fixedSize()
+                            }
+                            .font(.callout).contentShape(Rectangle())
+                            .contextMenu { Button(L("Удалить")) { model.deleteStatus(note.id, s.id) } }
+                        }
+                    }
+                }
+                .frame(height: min(CGFloat(list.count - 1) * 22, 88))
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
     @discardableResult
     private func save() -> Bool {
-        guard model.editNote(note.id, text: text, comment: comment, due: hasDue ? Day(due) : nil) else { return false }
+        if model.addStatus(note.id, status) { status = "" }   // набрали, но Enter не нажали
+        guard model.editNote(note.id, text: text, comment: comment, due: hasDue ? Day(due) : nil, opened: opened) else { return false }
         model.sheet = nil
         return true
+    }
+}
+
+/// Поставили галочку: чем закончилось. Enter — готово, с текстом или без.
+struct CompleteNote: View {
+    let model: DashboardModel
+    let note: Note
+    @State private var status = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(note.text).font(.headline).lineLimit(3)
+            CommandTextField(text: $status, placeholder: L("Что сделано?"), autofocus: true) { command in
+                switch command {
+                case .submit: model.complete(note.id, status: status)
+                case .cancel: model.sheet = nil
+                case .up, .down: break
+                }
+            }
+            SheetButtons(model: model, title: L("Выполнено"), enabled: true) { model.complete(note.id, status: status) }
+        }
+        .padding(20).frame(width: 340)
     }
 }
 

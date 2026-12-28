@@ -21,7 +21,13 @@ struct CommandTextField: NSViewRepresentable {
         field.delegate = context.coordinator
         field.setContentHuggingPriority(.defaultLow, for: .horizontal)
         context.coordinator.focusToken = focusToken
-        if autofocus { DispatchQueue.main.async { field.window?.makeFirstResponder(field) } }
+        if autofocus {
+            DispatchQueue.main.async {
+                // Карточку могли открыть из «Сегодня»: клавиатура ещё у окошка ввода.
+                if field.window?.isKeyWindow == false { field.window?.makeKey() }
+                field.window?.makeFirstResponder(field)
+            }
+        }
         return field
     }
 

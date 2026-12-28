@@ -39,6 +39,19 @@ public enum NoteSource: String, Codable, Sendable {
     case held
 }
 
+/// Короткая отметка о ходе дела: «написал письмо, ответят после обеда».
+public struct NoteStatus: Codable, Identifiable, Equatable, Sendable {
+    public let id: UUID
+    public let at: Date
+    public var text: String
+    /// С ним дело закрыли; nil — обычный.
+    public var closing: Bool?
+
+    public init(id: UUID = UUID(), at: Date, text: String, closing: Bool? = nil) {
+        (self.id, self.at, self.text, self.closing) = (id, at, text, closing)
+    }
+}
+
 /// Заметка «что напомнить». Пустой `personIds` = группа «Я»: имени во фразе нет (в коде — `inbox`).
 public struct Note: Codable, Identifiable, Equatable, Sendable {
     /// Как называется группа заметок без человека.
@@ -59,11 +72,13 @@ public struct Note: Codable, Identifiable, Equatable, Sendable {
     public let source: NoteSource
     /// Что решил разбор при записи; nil — заметка до 0.0.8 или человек указан явно через `@`.
     public var guess: ParseGuess?
+    /// Как идёт дело, старые выше.
+    public var statuses: [NoteStatus]
 
     public init(
         id: UUID = UUID(), personIds: [UUID] = [], text: String, comment: String? = nil, due: Day? = nil,
         rawText: String, createdAt: Date, doneAt: Date? = nil, deletedAt: Date? = nil, source: NoteSource,
-        guess: ParseGuess? = nil
+        guess: ParseGuess? = nil, statuses: [NoteStatus] = []
     ) {
         self.id = id
         self.personIds = personIds
@@ -76,10 +91,11 @@ public struct Note: Codable, Identifiable, Equatable, Sendable {
         self.deletedAt = deletedAt
         self.source = source
         self.guess = guess
+        self.statuses = statuses
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, personIds, text, comment, due, rawText, createdAt, doneAt, deletedAt, source, guess
+        case id, personIds, text, comment, due, rawText, createdAt, doneAt, deletedAt, source, guess, statuses
     }
     private enum OldKeys: String, CodingKey { case reason }
 
@@ -96,11 +112,46 @@ public struct Note: Codable, Identifiable, Equatable, Sendable {
         deletedAt = try c.decodeIfPresent(Date.self, forKey: .deletedAt)
         source = try c.decode(NoteSource.self, forKey: .source)
         guess = try c.decodeIfPresent(ParseGuess.self, forKey: .guess)
+        statuses = try c.decodeIfPresent([NoteStatus].self, forKey: .statuses) ?? []
         // До 0.0.8 было поле «почему» обычным текстом.
         if comment == nil {
             comment = try decoder.container(keyedBy: OldKeys.self).decodeIfPresent(String.self, forKey: .reason)
                 .map { RichText(plain: $0).markdown }
         }
+    }
+
+    /// Пустые статусы не пишем: файл читается глазами, и заметки без них не считаются изменёнными при обмене.
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(personIds, forKey: .personIds)
+        try c.encode(text, forKey: .text)
+        try c.encodeIfPresent(comment, forKey: .comment)
+        try c.encodeIfPresent(due, forKey: .due)
+        try c.encode(rawText, forKey: .rawText)
+        try c.encode(createdAt, forKey: .createdAt)
+        try c.encodeIfPresent(doneAt, forKey: .doneAt)
+        try c.encodeIfPresent(deletedAt, forKey: .deletedAt)
+        try c.encode(source, forKey: .source)
+        try c.encodeIfPresent(guess, forKey: .guess)
+        if !statuses.isEmpty { try c.encode(statuses, forKey: .statuses) }
+    }
+
+    /// Главное о деле сейчас: слова статуса крупно, когда — рядом мельче.
+    public struct Headline: Equatable, Sendable {
+        public let text: String
+        public let date: String?
+        public init(text: String, date: String?) { (self.text, self.date) = (text, date) }
+    }
+
+    /// Сделано — с каким итогом и когда, иначе последний статус. nil — показывать нечего.
+    public func headline(locale: Locale, now: Date = Date()) -> Headline? {
+        if let doneAt {
+            let done = L("Выполнено {0}", doneAt.statusLabel(locale: locale, now: now))
+            guard let closing = statuses.last(where: { $0.closing == true })?.text else { return Headline(text: done, date: nil) }
+            return Headline(text: closing, date: done)
+        }
+        return statuses.last.map { Headline(text: $0.text, date: $0.at.statusLabel(locale: locale, now: now)) }
     }
 
     public var isDone: Bool { doneAt != nil }
@@ -180,4 +231,12 @@ public struct Day: Codable, Hashable, Comparable, Sendable, CustomStringConverti
     }
 
     private static let calendar = Calendar(identifier: .gregorian)
+}
+
+extension Date {
+    /// «21 дек., 12:55»; год — если не этот.
+    public func statusLabel(locale: Locale, now: Date = Date()) -> String {
+        let style = Date.FormatStyle(locale: locale).day().month(.abbreviated).hour().minute()
+        return formatted(Calendar.current.isDate(self, equalTo: now, toGranularity: .year) ? style : style.year())
+    }
 }

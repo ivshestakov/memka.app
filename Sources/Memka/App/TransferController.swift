@@ -12,6 +12,8 @@ final class TransferController {
     private let report: (String) -> Void
     /// Загрузка прошла (закрыть окно приветствия).
     var onImported: (() -> Void)?
+    /// Список общий с другими устройствами: загрузка заменит его и там.
+    var isShared: () -> Bool = { false }
 
     init(settings: AppSettings, store: @escaping () -> NoteStore?, dashboard: @escaping () -> DashboardController?,
          useShortcut: @escaping (Shortcut?) -> Bool, report: @escaping (String) -> Void) {
@@ -84,7 +86,7 @@ final class TransferController {
         }
         let alert = NSAlert()
         alert.messageText = L("Загрузить данные из файла?")
-        alert.informativeText = Self.question(for: t, replacing: store.notes.filter { !$0.isDeleted }.count)
+        alert.informativeText = Self.question(for: t, replacing: store.notes.filter { !$0.isDeleted }.count, shared: isShared())
         alert.addButton(withTitle: L("Загрузить"))
         alert.addButton(withTitle: L("Отмена"))
         alert.showsSuppressionButton = true
@@ -104,12 +106,13 @@ final class TransferController {
         }
     }
 
-    static func question(for t: Transfer, replacing current: Int) -> String {
+    static func question(for t: Transfer, replacing current: Int, shared: Bool = false) -> String {
         let date = t.exportedAt.formatted(Date.FormatStyle(date: .long, time: .shortened).locale(Language.current.locale))
         var text = L("В файле: заметок — {0}, людей — {1}. Выгружено {2}.", t.noteCount, t.people.count, date)
         if current > 0 {
             text += "\n\n" + L("Заметки на этом Mac (их {0}) будут заменены. Их копия останется в папке данных, в «backups».", current)
         }
+        if shared { text += "\n\n" + L("Список общий через iCloud: на других устройствах он тоже заменится.") }
         return text
     }
 

@@ -58,6 +58,8 @@ public final class NoteStore {
     public private(set) var lastChange: StoreChange?
     /// Вызывается после каждой удачной записи (дешборд обновляется, когда заметку добавило окошко).
     public var onChange: (() -> Void)?
+    /// Только правки на этом устройстве, без пришедших с других, — чтобы отправить их в iCloud.
+    public var onLocalChange: (() -> Void)?
 
     private let now: () -> Date
     private let calendar: Calendar
@@ -118,6 +120,13 @@ public final class NoteStore {
         loadIssue = .corruptWithoutBackup(corruptFile: corrupt)
     }
 
+    /// Только посмотреть, ничего не создавая и не чиня: для виджетов, пока пишет само приложение.
+    public static func peek(_ directory: URL) -> (people: [Person], notes: [Note])? {
+        guard let data = try? Data(contentsOf: directory.appendingPathComponent("data.json")),
+              let file = try? decoder.decode(StoreFile.self, from: data) else { return nil }
+        return (file.people, file.notes)
+    }
+
     // MARK: Изменения
 
     @discardableResult
@@ -164,9 +173,24 @@ public final class NoteStore {
         try changeNote(note.id) { $0 = note }
     }
 
-    public func setDone(_ id: UUID, _ done: Bool) throws {
+    /// `status` — итог: «письмо отправил». Пустой — просто сделано.
+    public func setDone(_ id: UUID, _ done: Bool, status: String? = nil) throws {
         let at = now()
-        try changeNote(id) { $0.doneAt = done ? at : nil }
+        let text = status?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        try changeNote(id) { n in
+            n.doneAt = done ? at : nil
+            for i in n.statuses.indices { n.statuses[i].closing = nil }   // открыли снова — прежний итог остаётся обычным статусом
+            if done, !text.isEmpty { n.statuses.append(NoteStatus(at: at, text: text, closing: true)) }
+        }
+    }
+
+    public func addStatus(_ id: UUID, _ text: String) throws {
+        let at = now()
+        try changeNote(id) { $0.statuses.append(NoteStatus(at: at, text: text)) }
+    }
+
+    public func deleteStatus(_ id: UUID, _ status: UUID) throws {
+        try changeNote(id) { $0.statuses.removeAll { $0.id == status } }
     }
 
     /// Мягкое удаление (в корзину).
@@ -400,8 +424,22 @@ public final class NoteStore {
         try commit(people: people, notes: updated)
     }
 
-    /// Сначала файл, потом память.
+    /// Правки с других устройств. В отмену не попадают: ⌘Z отменяет только своё.
+    func commitSynced(people newPeople: [Person], notes newNotes: [Note]) throws {
+        guard newPeople != people || newNotes != notes else { return }
+        try write(people: newPeople, notes: newNotes)
+        lastChange = nil
+        onChange?()
+    }
+
     func commit(people newPeople: [Person], notes newNotes: [Note]) throws {
+        try write(people: newPeople, notes: newNotes)
+        onChange?()
+        onLocalChange?()
+    }
+
+    /// Сначала файл, потом память.
+    private func write(people newPeople: [Person], notes newNotes: [Note]) throws {
         if let v = readOnlySchema { throw StoreError.readOnly(schemaVersion: v) }
         let data = try Self.encoder.encode(StoreFile(schemaVersion: Self.schemaVersion, people: newPeople, notes: newNotes))
         try fm.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -410,7 +448,6 @@ public final class NoteStore {
         lastChange = .between(people: (people, newPeople), notes: (notes, newNotes))
         people = newPeople
         notes = newNotes
-        onChange?()
     }
 
     // MARK: Бэкапы

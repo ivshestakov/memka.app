@@ -10,6 +10,15 @@ cd "$(dirname "$0")/.."
 [[ -f scripts/release.env ]] && source scripts/release.env
 export APP="dist/Memka.app" BUNDLE_ID="com.ivshestakov.memoryapp" TIMESTAMP="--timestamp"
 export FEED_URL="https://panic-kit.com/memka/appcast.xml"
+# Профиль с правом на iCloud: скачать — python3 ~/Documents/CLAUDE/_shared/asc_signing.py install "Memka Mac Developer ID".
+# Без него не выпускаем: обновление молча лишило бы людей общего списка. Своя сборка без iCloud — NO_CLOUD=1.
+if [[ "${NO_CLOUD:-0}" != 1 ]]; then
+    for p in "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"/*; do
+        NAME="$(security cms -D -i "$p" 2>/dev/null | plutil -extract Name raw - 2>/dev/null || true)"
+        if [[ "$NAME" == "Memka Mac Developer ID" ]]; then export PROFILE="$p"; fi
+    done
+    [[ -n "${PROFILE:-}" ]] || { echo "✗ нет профиля «Memka Mac Developer ID»"; exit 1; }
+fi
 IDENTITY="$(security find-identity -v -p codesigning | sed -n 's/.*"\(Developer ID Application: [^"]*\)".*/\1/p' | head -1)"
 
 notarize() {
@@ -27,6 +36,11 @@ done
 codesign --verify --deep --strict "$APP"
 SIGNATURE="$(codesign -dvv "$APP" 2>&1)"
 [[ "$SIGNATURE" == *"Authority=Developer ID Application"* && "$SIGNATURE" == *"Timestamp="* ]] || { echo "✗ нет подписи Developer ID с меткой времени"; exit 1; }
+
+if [[ -n "${PROFILE:-}" ]]; then
+    ENTS="$(codesign -d --entitlements - --xml "$APP" 2>/dev/null)"
+    [[ "$ENTS" == *"iCloud.com.panic-kit.memka"* && -f "$APP/Contents/embedded.provisionprofile" ]] || { echo "✗ в подписи нет права на iCloud"; exit 1; }
+fi
 
 if [[ "${SKIP_NOTARIZE:-0}" != 1 ]]; then
     ditto -c -k --keepParent "$APP" dist/notarize.zip

@@ -26,6 +26,7 @@ final class CaptureController: NSObject, NSTextFieldDelegate {
     var dashboard: DashboardController? { didSet { attachList() } }
     /// Кнопка «Настройки» под «Сегодня».
     var onSettings: (() -> Void)?
+    var onShow: (() -> Void)?
     private let listUI = DashboardUI(compact: true)
 
     var clearGlass: Bool { didSet { if oldValue != clearGlass { rebuildPanel() } } }
@@ -169,6 +170,7 @@ final class CaptureController: NSObject, NSTextFieldDelegate {
     private var trimmedText: String { panel.field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     private func show() {
+        onShow?()
         if let d = draft, !d.expires || Date().timeIntervalSince(d.at) < Self.draftLifetime {
             panel.field.stringValue = d.text
             showingUnsaved = !d.expires

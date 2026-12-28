@@ -1,0 +1,2 @@
+"NSMicrophoneUsageDescription" = "Memka solo escucha mientras grabas una nota de voz.";
+"NSSpeechRecognitionUsageDescription" = "Para convertir la nota de voz en texto. Si el iPhone no puede, lo hacen los servidores de Apple.";

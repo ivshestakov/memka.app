@@ -1,8 +1,9 @@
 import AppKit
+import MemkaCloud
 import MemkaCore
 import ServiceManagement
 
-final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
+@MainActor final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let options: LaunchOptions
     /// nil — хранилище не загрузилось: ничего не пишем, чтобы не затереть файл, который не смогли прочитать.
     private var store: NoteStore?
@@ -20,6 +21,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var updater: Updater?
     private var languageData: LanguageDataLoader?
     private var transfer: TransferController!
+    /// nil — у сборки нет права на iCloud или данные не загрузились.
+    private var cloud: CloudSwitch?
     /// Файлы `.memka`, открытые до того, как приложение собралось (двойной щелчок при закрытой Memka).
     private var pendingFiles: [URL] = []
     private var launched = false
@@ -79,7 +82,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             languageData = loader
             refreshLanguageData()
             // Memka работает неделями: не было сети или данных — попробовать завтра.
-            Timer.scheduledTimer(withTimeInterval: 86400, repeats: true) { [weak self] _ in self?.refreshLanguageData() }
+            Timer.scheduledTimer(withTimeInterval: 86400, repeats: true) { [weak self] _ in
+                MainActor.assumeIsolated { self?.refreshLanguageData() }
+            }
         }
 
         if let store {
@@ -93,6 +98,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             dashboard = d
             capture.dashboard = d
         }
+
+        setupCloud()
 
         rightCommand = RightCommandTap { [weak self] phase, time in self?.capture.hotKey(phase, at: time) }
         setupStatusItem()
@@ -111,9 +118,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             },
             updater: updater,
             exportData: { [weak self] in self?.transfer.export() },
-            importData: { [weak self] in self?.transfer.chooseAndImport() })
+            importData: { [weak self] in self?.transfer.chooseAndImport() },
+            cloud: cloud, mergeCloud: { [weak self] in self?.mergeCloud() })
         transfer = TransferController(settings: settings, store: { [weak self] in self?.store }, dashboard: { [weak self] in self?.dashboard },
                                       useShortcut: { [weak self] in self?.useShortcut($0) ?? false }, report: { [weak self] in self?.report($0) })
+        transfer.isShared = { [weak self] in self?.cloud?.isOn == true }
         settingsWindow = SettingsController(settings: settings, haiku: haiku, actions: actions)
         welcome = WelcomeController(settings: settings, actions: actions) { UserDefaults.standard.set(true, forKey: "welcomed") }
 
@@ -131,6 +140,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         LoginItem.followMove()
         transfer.onImported = { [weak self] in self?.welcome.window?.close() }
         capture.onSettings = { [weak self] in self?.settingsWindow.show() }
+        cloud?.start()
         launched = true
         // Окно приветствия уже на экране — вопрос о загрузке появится поверх.
         DispatchQueue.main.async { [weak self] in self?.openPending() }
@@ -184,6 +194,41 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             Log.write("store: LOAD FAILED \(error)")
             report(L("Не удалось прочитать данные: {0}", error.localizedDescription) + "\n\n"
                 + L("Заметки не сохраняются, файл не тронут. Папка: {0}", s.directory.path))
+        }
+    }
+
+    // MARK: Общий список
+
+    private func setupCloud() {
+        if options.selfTest {   // только вид раздела: обмена в самопроверке нет
+            cloud = CloudSwitch(shown: .full, defaults: UserDefaults(suiteName: SelfTest.defaultsName)!)
+            return
+        }
+        guard let store, !store.isReadOnly, let container = CloudSwitch.container() else { return }
+        let cloud = CloudSwitch(store: store, container: container, defaults: .standard, onByDefault: false)
+        cloud.log = { Log.write($0) }
+        // Memka неделями живёт без окон: в настройках остановку никто не заметит.
+        cloud.onStopped = { [weak self] in if let text = $0.text { self?.report(text) } }
+        self.cloud = cloud
+        // О новом сообщает push; если он не дошёл — проверим сами: открыли Memka, Mac проснулся, прошёл час.
+        dashboard?.onShow = { [weak self] in self?.refreshCloud() }
+        capture.onShow = { [weak self] in self?.refreshCloud() }
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.refreshCloud() }
+        }
+        Timer.scheduledTimer(withTimeInterval: 3600, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.refreshCloud() } }
+    }
+
+    private func refreshCloud() {
+        cloud?.refresh()
+    }
+
+    private func mergeCloud() {
+        do {
+            try cloud?.startOver()
+        } catch {
+            Log.write("icloud: merge FAILED \(error)")
+            report(L("Не получилось: {0}", error.localizedDescription))
         }
     }
 

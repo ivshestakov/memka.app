@@ -1,0 +1,92 @@
+# Проект для iPhone (позже — и для часов): cd Mobile && xcodegen. Сам .xcodeproj в git не хранится.
+name: MemkaMobile
+options:
+  bundleIdPrefix: com.panic-kit
+  deploymentTarget: { iOS: "18.0", watchOS: "11.0" }
+  createIntermediateGroups: true
+  developmentLanguage: en
+packages:
+  Memka: { path: .. }
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    # Debug — без iCloud и без подписи: CloudKit без права в подписи завершает программу. Release — для TestFlight.
+    MEMKA_CLOUD_CONTAINER: ""
+  configs:
+    Release:
+      MEMKA_CLOUD_CONTAINER: iCloud.com.panic-kit.memka
+      CODE_SIGN_STYLE: Manual
+      DEVELOPMENT_TEAM: 975ZZPJQNB
+targets:
+  Memka:
+    type: application
+    platform: iOS
+    sources: [Shared, iOS]
+    dependencies:
+      - { package: Memka, product: MemkaCore }
+      - { package: Memka, product: MemkaCloud }
+      - { target: MemkaWidgets }
+    info:
+      path: iOS/Info.plist
+      properties:
+        CFBundleDisplayName: Memka
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleLocalizations: [en, uk, ru, it, es, pt-PT, de, fr]
+        ITSAppUsesNonExemptEncryption: false
+        MemkaCloudContainer: $(MEMKA_CLOUD_CONTAINER)
+        UIBackgroundModes: [remote-notification, audio]
+        NSSupportsLiveActivities: true
+        NSMicrophoneUsageDescription: Memka listens only while you record a voice note.
+        NSSpeechRecognitionUsageDescription: To turn your voice note into text. When the iPhone cannot do it itself, Apple’s servers do.
+        # Siri на русском слышит «Мемка».
+        INAlternativeAppNames: [{ INAlternativeAppName: Мемка }]
+        UILaunchScreen: {}
+        UIApplicationSceneManifest: { UIApplicationSupportsMultipleScenes: false }
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.panic-kit.memka
+        TARGETED_DEVICE_FAMILY: "1"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        CODE_SIGN_ENTITLEMENTS: Entitlements/Group.entitlements
+      configs:
+        Release:
+          CODE_SIGN_ENTITLEMENTS: Entitlements/Cloud.entitlements
+          CODE_SIGN_IDENTITY: Apple Distribution
+          PROVISIONING_PROFILE_SPECIFIER: Memka iOS App Store
+  MemkaWidgets:
+    type: app-extension
+    platform: iOS
+    sources:
+      - Widgets
+      - { path: Shared, excludes: [AppModel.swift] }
+    dependencies:
+      - { package: Memka, product: MemkaCore }
+      - { sdk: WidgetKit.framework }
+      - { sdk: SwiftUI.framework }
+    info:
+      path: Widgets/Info.plist
+      properties:
+        CFBundleDisplayName: Memka
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleLocalizations: [en, uk, ru, it, es, pt-PT, de, fr]
+        NSExtension: { NSExtensionPointIdentifier: com.apple.widgetkit-extension }
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.panic-kit.memka.widgets
+        TARGETED_DEVICE_FAMILY: "1"
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) WIDGETS
+        CODE_SIGN_ENTITLEMENTS: Entitlements/Group.entitlements
+      configs:
+        Release:
+          CODE_SIGN_IDENTITY: Apple Distribution
+          PROVISIONING_PROFILE_SPECIFIER: Memka Widgets iOS App Store
+schemes:
+  Memka:
+    build: { targets: { Memka: all } }
+    run: { config: Debug }
+    archive: { config: Release }
