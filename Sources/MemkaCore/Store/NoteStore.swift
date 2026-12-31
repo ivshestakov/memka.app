@@ -514,12 +514,19 @@ public final class NoteStore {
 
     private static let dateStyle = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
 
+    /// До ближайшей миллисекунды: `formatted` отбрасывает остаток, и прочитанная дата записывалась бы на миллисекунду
+    /// раньше — обмен принимал это за правку.
+    private static func string(_ date: Date) -> String {
+        let ms = (date.timeIntervalSinceReferenceDate * 1000).rounded()
+        return Date(timeIntervalSinceReferenceDate: (ms + 0.5) / 1000).formatted(dateStyle)
+    }
+
     static let encoder: JSONEncoder = {
         let e = JSONEncoder()
         e.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
         e.dateEncodingStrategy = .custom { date, encoder in
             var c = encoder.singleValueContainer()
-            try c.encode(date.formatted(dateStyle))
+            try c.encode(string(date))
         }
         return e
     }()

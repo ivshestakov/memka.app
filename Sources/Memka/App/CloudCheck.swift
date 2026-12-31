@@ -71,20 +71,34 @@ enum CloudCheck {
             await b.sync.refreshNow(); await a.sync.refreshNow()
             check(a.texts() == ["Call Anna tomorrow"], "удаление дошло")
 
-            // Как в жизни: никто не просит обновиться, о новом сообщает push.
+            // Как в жизни: правка уходит сама, чужое видно, когда Memka открыли. Push здесь не проверить:
+            // о правке с этого же Mac iCloud его не уведомляет (Apple QA1917), нужно второе устройство.
             let c = try Device("C", container: id, zone: zone, automatic: true)
             c.sync.start()
             check(await wait(60) { c.texts() == ["Call Anna tomorrow"] }, "новое устройство получило список")
             try await Task.sleep(for: .seconds(5))
             try c.store.addNote(text: "From C", source: .typed)
-            check(await wait(60) { c.book.pending.isEmpty }, "правка ушла сама")
+            var sent = Date()
+            let left = await wait(60) { c.book.pending.isEmpty }
+            check(left && Date().timeIntervalSince(sent) < 15, "правка ушла сама за \(Int(Date().timeIntervalSince(sent))) с")
             await a.sync.refreshNow()
             check(a.texts().contains("From C"), "и видна на другом устройстве")
-            try a.store.addNote(text: "Pushed", source: .typed)
+            try a.store.addNote(text: "From A", source: .typed)
             await a.sync.refreshNow()
-            let sent = Date()
-            let pushed = await wait(120) { c.texts().contains("Pushed") }
-            check(pushed, "чужая правка пришла сама за \(Int(Date().timeIntervalSince(sent))) с")
+            sent = Date()
+            c.sync.refresh()
+            let shown = await wait(60) { c.texts().contains("From A") }
+            check(shown && Date().timeIntervalSince(sent) < 15, "чужая правка видна через \(Int(Date().timeIntervalSince(sent))) с после открытия")
+            // Перезапуск: правка, сделанная, пока Memka была закрыта.
+            c.sync.stop()
+            try a.store.addNote(text: "While away", source: .typed)
+            await a.sync.refreshNow()
+            sent = Date()
+            c.sync.start()
+            let caught = await wait(60) { c.texts().contains("While away") }
+            check(caught && Date().timeIntervalSince(sent) < 15, "после перезапуска догнал за \(Int(Date().timeIntervalSince(sent))) с")
+            await a.sync.refreshNow()
+            check(a.book.pending.isEmpty && a.texts() == c.texts(), "списки совпали, лишнего к отправке нет")
             for d in [a, b, c] { d.sync.stop(); try? FileManager.default.removeItem(at: d.store.directory) }
         } catch {
             check(false, "ошибка: \(error)")

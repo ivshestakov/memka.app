@@ -40,6 +40,9 @@ import Observation
     @ObservationIgnored private let records: CloudRecord
     @ObservationIgnored private let automatic: Bool
     @ObservationIgnored private var engine: CKSyncEngine?
+    /// Нынешний `engine` ждёт push и на просьбу проверить новое к серверу не идёт — см. `round`.
+    @ObservationIgnored private var listening = false
+    @ObservationIgnored private var refreshing: Task<Void, Never>?
     /// Принятое, но ещё не применённое: применяем разом, когда зона получена целиком.
     @ObservationIgnored private var changed: [SyncKey: SyncIncoming] = [:]
     @ObservationIgnored private var deleted: Set<SyncKey> = []
@@ -48,8 +51,11 @@ import Observation
     @ObservationIgnored private var inFlight: [SyncKey: SyncPayload] = [:]
     /// Что мешает отправить. Удачный приём этого не отменяет: пока есть неотправленное, причину показываем.
     @ObservationIgnored private var problem: Status?
+    /// Ждём, не будет ли ещё правок, — и отправляем разом.
+    @ObservationIgnored private var sending: Task<Void, Never>?
 
     private static let batchSize = 100
+    private static let sendDelay = Duration.seconds(1)
 
     /// Без права на этот контейнер в подписи CloudKit завершает программу — начинать обмен, только когда оно есть.
     /// `zone` и `automatic: false` — для проверки вживую: своя зона, обмен только по `refreshNow`.
@@ -72,16 +78,23 @@ import Observation
         } catch {
             return fail(error)   // без копии чужое к своему не подмешиваем
         }
-        let state = book.engineState.flatMap { try? JSONDecoder().decode(CKSyncEngine.State.Serialization.self, from: $0) }
-        var configuration = CKSyncEngine.Configuration(database: container.privateCloudDatabase, stateSerialization: state, delegate: self)
-        configuration.automaticallySync = automatic
-        let engine = CKSyncEngine(configuration)
-        self.engine = engine
-        if state == nil { engine.state.add(pendingDatabaseChanges: [.saveZone(CKRecordZone(zoneID: records.zoneID))]) }
+        makeEngine(listening: false)
         status = .syncing
-        store.onLocalChange = { [weak self] in MainActor.assumeIsolated { self?.localChanged() } }
+        store.onLocalChange = { [weak self] in MainActor.assumeIsolated { self?.localChanged(); self?.sendSoon() } }
         localChanged()
         if automatic { refresh() }
+    }
+
+    /// Продолжает с сохранённого состояния, поэтому движок можно заменить в любой момент.
+    @discardableResult
+    private func makeEngine(listening: Bool) -> CKSyncEngine {
+        let state = book.engineState.flatMap { try? JSONDecoder().decode(CKSyncEngine.State.Serialization.self, from: $0) }
+        var configuration = CKSyncEngine.Configuration(database: container.privateCloudDatabase, stateSerialization: state, delegate: self)
+        configuration.automaticallySync = listening
+        let engine = CKSyncEngine(configuration)
+        (self.engine, self.listening) = (engine, listening)
+        if state == nil { engine.state.add(pendingDatabaseChanges: [.saveZone(CKRecordZone(zoneID: records.zoneID))]) }
+        return engine
     }
 
     /// Заметки и серверные версии остаются: включат снова — продолжим с того же места.
@@ -91,6 +104,8 @@ import Observation
         let engine = engine
         self.engine = nil
         store.onLocalChange = nil
+        sending?.cancel()
+        (sending, refreshing) = (nil, nil)
         (changed, deleted, engineState, inFlight, problem) = ([:], [], nil, [:], nil)
         self.status = status
         Task { await engine?.cancelOperations() }
@@ -103,7 +118,29 @@ import Observation
     }
 
     public func refreshNow() async {
+        if let refreshing { return await refreshing.value }
+        let task = Task { await round() }
+        refreshing = task
+        await task.value
+        if refreshing == task { refreshing = nil }
+    }
+
+    /// `CKSyncEngine` с `automaticallySync` спрашивает сервер, только если пришёл push: без него `fetchChanges()` сразу
+    /// возвращается ни с чем, даже после перезапуска (проверено 2026-12-31, macOS 26.2). А push может не дойти.
+    /// Поэтому проверяем движком без автоматики, а слушать push и повторять отправку оставляем автоматический.
+    private func round() async {
+        if listening, let old = engine {
+            await old.cancelOperations()   // прерванное отправим сами
+            guard engine === old else { return }
+            makeEngine(listening: false)
+        }
         guard let engine else { return }
+        await exchange(engine)
+        guard automatic, self.engine === engine else { return }
+        enqueue(makeEngine(listening: true))
+    }
+
+    private func exchange(_ engine: CKSyncEngine) async {
         do {
             guard try await container.accountStatus() == .available else {
                 if self.engine === engine { (problem, status) = (.noAccount, .noAccount) }
@@ -124,6 +161,24 @@ import Observation
             try book.noteLocalChanges()
             enqueue(engine)
         } catch { fail(error) }
+    }
+
+    /// `CKSyncEngine` отправляет, когда сочтёт удобным система, — бывает и через полторы минуты. Правку ждут на другом
+    /// устройстве сразу, поэтому отправляем сами; не вышло — у `CKSyncEngine` она остаётся в очереди.
+    private func sendSoon() {
+        guard automatic, sending == nil else { return }
+        sending = Task { [weak self] in
+            try? await Task.sleep(for: Self.sendDelay)
+            await self?.refreshing?.value   // движок сейчас сменится
+            guard !Task.isCancelled, let self, let engine = self.engine else { return }
+            self.sending = nil   // правки, сделанные во время отправки, отправит следующая
+            do {
+                try await engine.sendChanges()
+                if self.engine === engine { self.settle() }
+            } catch {
+                if self.engine === engine { self.fail(error) }
+            }
+        }
     }
 
     /// Очередь `CKSyncEngine` повторяет нашу; лишнее отсеется при отправке.

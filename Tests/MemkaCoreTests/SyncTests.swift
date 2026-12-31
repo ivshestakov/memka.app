@@ -137,6 +137,21 @@ private final class Clock {
         #expect(cloud.tag == tag)
     }
 
+    /// Дата, прочитанная из записи, записывается так же: иначе принятое уходило бы обратно как своя правка.
+    @Test func receivedDatesAreNotAnEdit() throws {
+        let (a, b) = try pair()
+        for i in 0..<40 {
+            clock.tick(0.7371)
+            let n = try a.store.addNote(text: "Note \(i)", source: .typed)
+            try a.store.setDone(n.id, true, status: "done")
+        }
+        try a.sync()
+        try b.pull()
+        #expect(b.store.notes.count == a.store.notes.count)
+        #expect(b.book.pending.isEmpty)
+        #expect(try b.book.noteLocalChanges().isEmpty)
+    }
+
     @Test func bothListsSurviveFirstMeeting() throws {
         let a = try Device(cloud, clock), b = try Device(cloud, clock)
         try a.store.addNote(text: "from a", source: .typed)
